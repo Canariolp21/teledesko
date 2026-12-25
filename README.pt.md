@@ -1,7 +1,6 @@
-<p align="center">
-  <img src="teledesko/recursos/icono.svg" width="96" alt="Ícone do Teledesko">
-</p>
-<h1 align="center">Teledesko</h1>
+<h1 align="center">
+  <img src="docs/images/banner.png" alt="Teledesko">
+</h1>
 <p align="center">
   Ambiente de trabalho remoto de código aberto para Windows e Linux. Duas pessoas abrem-no, uma partilha o ID e a palavra-passe, e ficam ligadas.
 </p>

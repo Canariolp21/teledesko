@@ -1,7 +1,6 @@
-<p align="center">
-  <img src="teledesko/recursos/icono.svg" width="96" alt="Teledesko icon">
-</p>
-<h1 align="center">Teledesko</h1>
+<h1 align="center">
+  <img src="docs/images/banner.png" alt="Teledesko">
+</h1>
 <p align="center">
   Open-source remote desktop for Windows and Linux. Two people open it, one shares an ID and a password, and they are connected.
 </p>

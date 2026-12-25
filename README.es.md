@@ -1,7 +1,6 @@
-<p align="center">
-  <img src="teledesko/recursos/icono.svg" width="96" alt="Icono de Teledesko">
-</p>
-<h1 align="center">Teledesko</h1>
+<h1 align="center">
+  <img src="docs/images/banner.png" alt="Teledesko">
+</h1>
 <p align="center">
   Escritorio remoto de código abierto para Windows y Linux. Dos personas lo abren, una comparte su ID y su contraseña, y ya están conectadas.
 </p>
