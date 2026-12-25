@@ -1,6 +1,6 @@
 PySide6-Essentials>=6.12,<7
 mss>=10.2
-numpy>=1.26
+numpy>=2.5.5
 av>=19,<20
 pynput>=1.7.7
 cryptography>=51
