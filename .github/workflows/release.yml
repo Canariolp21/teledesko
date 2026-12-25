@@ -1,0 +1,76 @@
+# Optional. Run it by hand: Actions > Packages > Run workflow. It builds the Windows and Linux packages, checks that
+# they start and leaves them in the run's summary page. It does not create or change any release.
+name: Packages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: python -m pip install -r requirements.txt "pyinstaller>=6.16,<7"
+      - run: python -m PyInstaller --noconfirm --clean teledesko.spec
+      - name: Check that the app starts
+        shell: pwsh
+        env:
+          TELEDESKO_HOME: ${{ runner.temp }}\teledesko
+        run: |
+          $app = Start-Process dist\Teledesko.exe -PassThru
+          Start-Sleep -Seconds 25
+          $log = Get-Content "$env:TELEDESKO_HOME\teledesko.log" -Raw
+          Write-Host $log
+          if ($app.HasExited) { throw "The app closed on its own" }
+          if ($log -match "fallo inesperado") { throw "The app reported an error" }
+          Get-Process Teledesko | Stop-Process -Force
+      - name: Prepare the files
+        shell: bash
+        run: |
+          python -m pip freeze > dist/dependencies.txt
+          cp LICENSE THIRD_PARTY_NOTICES.md dist/
+          cd dist
+          sha256sum Teledesko.exe > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Teledesko
+          path: dist/
+
+  linux:
+    # Not ubuntu-latest: the packages only run on systems as recent as the one that builds them.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: bash linux/fuentes/generar.sh dist
+      - name: Check that the packages start
+        run: |
+          sudo apt-get install -y xvfb
+          mkdir "$RUNNER_TEMP/tar"
+          tar -xzf dist/*.tar.gz -C "$RUNNER_TEMP/tar" --strip-components=1
+          check() {
+            export TELEDESKO_HOME="$RUNNER_TEMP/$1"
+            shift
+            code=0
+            timeout 25 xvfb-run -a -s "-screen 0 1280x800x24" "$@" || code=$?
+            cat "$TELEDESKO_HOME/teledesko.log"
+            # 124: it was still running when the time was up.
+            [ "$code" = 124 ] || { echo "::error::The app closed on its own"; exit 1; }
+            ! grep "fallo inesperado" "$TELEDESKO_HOME/teledesko.log" || exit 1
+          }
+          check home-tar "$RUNNER_TEMP/tar/teledesko/teledesko"
+          check home-appimage dist/*.AppImage --appimage-extract-and-run
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Teledesko-linux
+          path: dist/

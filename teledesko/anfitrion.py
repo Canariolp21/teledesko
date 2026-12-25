@@ -1,0 +1,605 @@
+"""Lado controlado: acepta conexiones, envía la pantalla y aplica las órdenes."""
+import io
+import json
+import logging
+import platform
+import queue
+import secrets
+import socket
+import sys
+import threading
+import time
+
+from . import DIRECT_PORT
+from .canal import ChannelError, derive_password, host_handshake
+from .config import new_password, wayland
+from .ficheros import Transfers, list_dir, pack_clip, unpack_clip
+from .red import DiscoveryResponder, is_local, tune
+
+log = logging.getLogger("anfitrion")
+MAX_FPS = 60
+MAX_FAILURES = 5
+LOCK_SECONDS, MAX_LOCK = 60, 900
+MAX_HANDSHAKES, MAX_PER_ORIGIN = 8, 3
+ASK_TIMEOUT = 40
+RESUME_SECONDS = 60
+PROBE_SIZE = 9000
+POINTER_SECONDS = 0.02
+INPUT_KINDS = {"move", "button", "wheel", "key", "text", "combo", "release"}
+
+
+class Host:
+    """`events` recibe avisos desde otros hilos:
+    password(texto), internet(estado), lan(ok), ask(nombre, origen, responder),
+    session(nombre o None), clipboard(tipo, datos),
+    pointer(x, y, si el sistema lo oculta), o pointer(None) si lo mueve alguien de aquí.
+    """
+
+    def __init__(self, config, events):
+        self.config, self.events = config, events
+        self._server = None
+        self.session = None
+        self.failures, self.locked_until, self.lock_seconds = 0, 0.0, LOCK_SECONDS
+        self._lock = threading.Lock()
+        self._handshakes = []  # orígenes con una negociación en curso
+        self._listener = None
+        self.refresh_password()
+
+    # --- contraseña ---
+    def refresh_password(self):
+        if self.config["fixed_secret"]:
+            self.password = None
+            self.salt = bytes.fromhex(self.config["fixed_salt"])
+            self.secret = bytes.fromhex(self.config["fixed_secret"])
+        else:
+            password, salt = new_password(), secrets.token_bytes(16)
+            self.password, self.salt = password, salt
+            self.secret = derive_password(password, salt)
+        self.events.password(self.password)
+
+    def set_fixed_password(self, password):
+        salt = secrets.token_bytes(16) if password else b""
+        secret = derive_password(password, salt) if password else b""
+        self.config["fixed_salt"] = salt.hex()
+        self.config["fixed_secret"] = secret.hex()
+        self.refresh_password()
+
+    # --- escucha ---
+    @property
+    def port(self):
+        return self.config["port"] or DIRECT_PORT
+
+    def start(self):
+        self.restart_lan()
+        try:
+            DiscoveryResponder(lambda: self.config["id"], self.config.name, lambda: self.port).start()
+        except OSError as exc:  # se puede entrar por la IP, pero no buscar este equipo por su ID
+            log.warning("no se responde a las búsquedas en la red local: %s", exc)
+        self.restart_internet()
+
+    def restart_lan(self):
+        """Empieza a escuchar en el puerto elegido. Las sesiones abiertas no se cortan."""
+        if self._server:
+            server, self._server = self._server, None
+            try:
+                server.shutdown(socket.SHUT_RDWR)  # en Linux, cerrar no despierta a accept()
+            except OSError:
+                pass
+            server.close()
+        try:
+            self._server = socket.create_server(("", self.port))
+        except OSError as exc:
+            log.warning("sin escucha local: %s", exc)
+        else:
+            threading.Thread(target=self._accept_loop, args=(self._server,), daemon=True).start()
+        self.events.lan(self._server is not None)
+
+    def _accept_loop(self, server):
+        while self._server is server:
+            try:
+                sock, addr = server.accept()
+            except OSError:
+                time.sleep(0.5)
+                continue
+            if is_local(addr[0]):
+                self.incoming(tune(sock), addr[0])
+            else:
+                log.warning("conexión directa desde internet rechazada: %s", addr[0])
+                sock.close()
+
+    def restart_internet(self):
+        if self._listener:
+            self._listener.stop()
+            self._listener = None
+        if not self.config["internet"]:
+            self.events.internet("off", "")
+            return
+        try:
+            from .internet import Listener
+        except ImportError as exc:
+            log.warning("internet no disponible: %s", exc)
+            self.events.internet("error", "")
+            return
+        self._listener = Listener(self.config["id"], lambda sock: self.incoming(sock, "internet"),
+                                  self.events.internet, self.config["internet_port"])
+
+    # --- autenticación ---
+    def incoming(self, sock, origin):
+        with self._lock:
+            limit = MAX_HANDSHAKES - 2 if origin == "internet" else MAX_PER_ORIGIN
+            allowed = len(self._handshakes) < MAX_HANDSHAKES and self._handshakes.count(origin) < limit
+            if allowed:
+                self._handshakes.append(origin)
+        if allowed:
+            threading.Thread(target=self._authenticate, args=(sock, origin), daemon=True).start()
+        else:
+            sock.close()
+
+    def _find_secret(self, session_id):
+        """Solo se puede ampliar una sesión que ya se ha aceptado en este equipo."""
+        session = self.session
+        if session and session.accepted and session.channel.session_id == session_id:
+            return session.channel.secret
+        return None
+
+    def _authenticate(self, sock, origin):
+        channel = kind = None
+        try:
+            # Añadirse a la sesión abierta no usa contraseña: se permite aunque haya bloqueo.
+            locked = time.monotonic() < self.locked_until
+            secret = secrets.token_bytes(32) if locked else self.secret
+            channel, kind = host_handshake(sock, secret, self.salt, self.config["id"],
+                                           self.config.name, self._find_secret)
+        except ChannelError as exc:
+            log.info("conexión rechazada de %s: %s", origin, exc.code)
+            if exc.code == "err_auth" and not locked:
+                self._failed()
+        except Exception:
+            log.exception("error al negociar con %s", origin)
+            sock.close()
+        finally:
+            with self._lock:
+                self._handshakes.remove(origin)
+        if channel and kind:
+            session = self.session
+            if not session:
+                channel.close()
+            elif kind == "resume":
+                session.resumed(channel)
+            else:
+                session.transfers.attach(channel)
+        elif channel:
+            self.failures, self.lock_seconds = 0, LOCK_SECONDS
+            self._admit(channel, origin)
+
+    def _failed(self):
+        with self._lock:
+            self.failures += 1
+            if self.failures < MAX_FAILURES:
+                return
+            self.failures = 0
+            self.locked_until = time.monotonic() + self.lock_seconds
+            log.warning("demasiados intentos: entrada bloqueada %d s", self.lock_seconds)
+            self.lock_seconds = min(MAX_LOCK, self.lock_seconds * 2)
+        if not self.config["fixed_secret"]:
+            self.refresh_password()  # la contraseña temporal deja de valer
+
+    def _admit(self, channel, origin):
+        session = Session(self, channel)
+        with self._lock:
+            busy = self.session is not None
+            if not busy:
+                self.session = session
+        try:
+            if busy:
+                channel.send_json(t="refused", reason="err_busy")
+                return
+            if self.config["ask"]:
+                channel.send_json(t="waiting")
+                answer, ready = [], threading.Event()
+                self.events.ask(channel.peer["name"], origin,
+                                lambda ok: (answer.append(ok), ready.set()))
+                deadline = time.monotonic() + ASK_TIMEOUT
+                while not ready.wait(2) and time.monotonic() < deadline:
+                    channel.send_json(t="waiting")  # mantiene viva la conexión y detecta si se va
+                if not (answer and answer[0]):
+                    channel.send_json(t="refused", reason="err_denied")
+                    return
+            log.info("sesión iniciada desde %s", origin)
+            self.events.session(channel.peer["name"])
+            session.run()
+        except ChannelError:
+            pass
+        except Exception:
+            log.exception("error en la sesión")
+        finally:
+            session.channel.close()
+            if not busy:
+                self.session = None
+                self.events.session(None)
+                if self.password:
+                    self.refresh_password()  # cada contraseña temporal sirve para una sesión
+
+    def disconnect(self):
+        if self.session:
+            self.session.finish("err_ended")
+
+
+    def send_clipboard(self, kind, data):
+        session = self.session
+        if session and session.accepted:
+            session.send_clipboard(kind, data)
+
+
+class Session:
+    def __init__(self, host, channel):
+        self.channel, self.config = channel, host.config
+        self.transfers = Transfers(lambda *a: None, self._file_request, self._on_clip)
+        self.on_clipboard, self.on_pointer = host.events.clipboard, host.events.pointer
+        self.monitors, self.monitor = [], 0
+        self.quality = "balanced"
+        self.refresh = self.pointer_refresh = True
+        self.active_until = 0.0
+        self.wake = threading.Event()
+        self.pacer_lock = threading.Lock()
+        self.pacer = None
+        self.injector = None
+        self.accepted = self.ended = False
+        self._resumed = queue.Queue()
+        self._probe, self._probed = [], threading.Event()
+        self._replies = queue.Queue(64)
+
+    # --- ciclo de vida ---
+    def run(self):
+        self.accepted = True
+        problem = ""
+        try:
+            from .pantalla import monitors
+            from .ritmo import Pacer
+            self.pacer = Pacer(MAX_FPS)
+            self.monitors = monitors()
+        except Exception as exc:
+            log.warning("captura no disponible: %s", exc)
+            problem = "err_capture"
+        threading.Thread(target=self._reply_loop, daemon=True).start()
+        try:
+            self._control_allowed()
+            self._say_ready(problem)
+            if self.monitors:
+                threading.Thread(target=self._video, daemon=True).start()
+                threading.Thread(target=self._pointer, daemon=True).start()
+            while True:
+                self._read_until_cut()
+                self._release()
+                if self.ended or not self._wait_resume():
+                    return
+                self._say_ready(problem)
+        finally:
+            self.ended = True
+            self.channel.close()
+            self.wake.set()
+            self._reply(None)
+            self.transfers.close()
+            self._release()
+
+    def _say_ready(self, problem):
+        self.refresh = self.pointer_refresh = True
+        try:
+            self.channel.send_json(
+                t="ready", os=platform.system(), monitors=self.monitors, problem=problem,
+                control=self.injector is not None, files=bool(self.config["allow_files"]),
+                clipboard=self._clip_allowed())
+            # Dos sondas con relleno en medio: la primera mide el retardo y la segunda, el caudal.
+            self._probed.clear()
+            self._probe = [time.monotonic()]
+            self.channel.send_json(t="probe", n=1)
+            self.channel.send_json(t="probe", n=2, fill="0" * PROBE_SIZE)
+        except ChannelError:
+            pass
+
+    def _read_until_cut(self):
+        try:
+            while True:
+                kind, data = self.channel.recv()
+                if kind == b"J":
+                    msg = json.loads(bytes(data))
+                    if msg.get("t") == "bye":
+                        self.ended = True
+                        return
+                    self._message(msg)
+        except ChannelError as exc:
+            log.info("conexión interrumpida: %s", exc.code)
+        except (ValueError, AttributeError):
+            log.warning("mensaje no válido")
+            self.ended = True
+        finally:
+            self.channel.close()
+
+    def _wait_resume(self):
+        """Tras un corte, espera a que el mismo cliente vuelva."""
+        try:
+            channel = self._resumed.get(timeout=RESUME_SECONDS)
+        except queue.Empty:
+            return False
+        if channel is None:
+            return False
+        channel.peer = self.channel.peer
+        with self.pacer_lock:
+            if self.pacer:
+                self.pacer.lost()
+        self.channel = channel
+        log.info("sesión recuperada")
+        return True
+
+    def resumed(self, channel):
+        old = self.channel
+        self._resumed.put(channel)
+        old.close()  # si aún no se había notado el corte
+
+    def finish(self, reason):
+        self.ended = True
+        self._resumed.put(None)
+        self.channel.close(bye=reason)
+
+    # --- órdenes ---
+    def _control_allowed(self):
+        if not self.config["allow_control"] or wayland():
+            self._release()
+            return False
+        if self.injector is None:
+            try:
+                from .entrada import InputInjector
+                self.injector = InputInjector()
+            except Exception as exc:  # pynput falla de muchas formas sin escritorio
+                log.warning("control no disponible: %s", exc)
+        return self.injector is not None
+
+    def _release(self):
+        if self.injector:
+            try:
+                self.injector.release_all()
+            except Exception as exc:
+                log.warning("no se pudieron soltar las teclas: %s", exc)
+
+    # --- portapapeles: forma parte del control, así que quien solo mira no lo comparte ---
+    def _clip_allowed(self):
+        return bool(self.config["clipboard"] and self.config["allow_control"])
+
+    def _on_clip(self, data):
+        if self._clip_allowed():
+            self.on_clipboard(*unpack_clip(data))
+
+    def send_clipboard(self, kind, data):
+        if not self._clip_allowed():
+            return
+        small, packed = pack_clip(kind, data)
+        if small:
+            self._reply(dict(t="clip", text=data))
+        elif packed and not self.transfers.send_clip(packed):
+            self._reply(dict(t="clip_wait"))
+
+    def _message(self, msg):
+        kind = msg.get("t")
+        try:
+            if kind in INPUT_KINDS:
+                self.active_until = time.monotonic() + 1
+                if self.monitors and self._control_allowed():
+                    self.injector.handle(msg, self.monitors[self.monitor])
+            elif kind == "ack":
+                with self.pacer_lock:
+                    self.pacer.acked(int(msg["seq"]), time.monotonic())
+                self.wake.set()
+            elif kind == "probe":
+                self._on_probe()
+            elif kind == "ping":
+                self._reply(dict(t="pong", ts=msg["ts"]))
+            elif kind == "view":
+                from .video import QUALITIES
+                if msg.get("quality") in QUALITIES:
+                    self.quality = msg["quality"]
+                if 0 <= int(msg.get("monitor", self.monitor)) < len(self.monitors):
+                    self.monitor = int(msg.get("monitor", self.monitor))
+                self.refresh = self.pointer_refresh = True
+            elif kind == "clip":
+                if self._clip_allowed():
+                    self.on_clipboard("text", str(msg["text"]))
+            elif kind == "list":
+                self._reply(msg)
+        except ChannelError:
+            raise
+        except Exception as exc:
+            log.warning("mensaje %.20r no aplicado: %s", kind, exc)
+
+    def _on_probe(self):
+        self._probe.append(time.monotonic())
+        if len(self._probe) == 3 and self.pacer:
+            start, first, second = self._probe
+            with self.pacer_lock:
+                self.pacer.probed(first - start, PROBE_SIZE * 8 / max(0.001, second - first), second)
+            self._probed.set()
+
+    # Las respuestas salen por otro hilo: así, ni una red atascada ni un disco lento
+    # retrasan el ratón y el teclado.
+    def _reply(self, message):
+        try:
+            self._replies.put_nowait(message)
+        except queue.Full:
+            pass
+
+    def _reply_loop(self):
+        while (message := self._replies.get()) is not None and not self.ended:
+            if message["t"] == "list":
+                message = self._list(str(message["path"]))
+            try:
+                self.channel.send_json(**message)
+            except ChannelError:
+                pass
+
+    def _list(self, path):
+        if not self.config["allow_files"]:
+            return dict(t="listing", error="err_not_allowed")
+        try:
+            return dict(t="listing", **list_dir(path))
+        except (OSError, ValueError) as exc:
+            return dict(t="listing", error=str(getattr(exc, "strerror", None) or exc))
+
+    def _file_request(self, msg):
+        """Peticiones por el canal de ficheros. Devuelve True si se acepta una recepción."""
+        kind, tid = msg["t"], int(msg["id"])
+        try:
+            if kind == "shot":
+                from .pantalla import png
+                data = png(self.monitors[self.monitor])
+                self.transfers.send_stream(tid, io.BytesIO(data), "captura.png", len(data))
+            elif not self.config["allow_files"]:
+                raise PermissionError("err_not_allowed")
+            elif kind == "get":
+                self.transfers.send_file(tid, str(msg["path"]))
+            elif kind == "file_begin":
+                self.transfers.expect(tid, str(msg["folder"]))
+                return True
+        except Exception as exc:
+            log.info("petición %s rechazada: %s", kind, exc)
+            self.transfers._tell(t="file_error", id=tid, error=str(getattr(exc, "strerror", None) or exc))
+        return False
+
+    # --- puntero: va aparte porque no sale en la captura ---
+    def _pointer(self):
+        try:
+            from .puntero import Pointer
+            pointer = Pointer()
+        except Exception as exc:
+            log.warning("puntero no disponible: %s", exc)
+            return
+        last = None
+        while not self.ended:
+            time.sleep(POINTER_SECONDS)
+            try:
+                if self.pointer_refresh:
+                    self.pointer_refresh, last = False, None
+                now = pointer.read()
+                if now is None or now == last:
+                    continue
+                x, y, shape = now
+                message = dict(t="pointer", shape=shape)
+                moved = last is None or last[:2] != (x, y)
+                remote = moved and self.injector is not None and self.injector.placed(x, y)
+                if moved:
+                    self.on_pointer(*((x, y, pointer.hidden()) if remote else (None,)))
+                # Si lo mueve quien controla, ya lo ve en su sitio: devolvérselo solo añadiría retraso.
+                if last is None or (moved and not remote):
+                    area = self.monitors[self.monitor]
+                    message.update(x=round((x - area["left"]) / area["width"], 5),
+                                   y=round((y - area["top"]) / area["height"], 5))
+                elif last[2] == shape:
+                    last = now
+                    continue
+                # Se envía desde aquí y no por la cola: con la red atascada se saltan posiciones
+                # en vez de acumularlas.
+                self.channel.send_json(**message)
+                last = now
+            except ChannelError:
+                self.pointer_refresh = True  # al volver la conexión se envía de nuevo
+                time.sleep(0.2)
+            except Exception as exc:
+                log.warning("puntero no disponible: %s", exc)
+                return
+
+    # --- vídeo ---
+    def _video(self):
+        from .pantalla import Capturer
+        from .video import Encoder
+        _keep_awake(True)
+        encoder, capturer, watched = Encoder(), None, None
+        try:
+            while not self.ended:
+                channel = self.channel
+                if channel.closed:
+                    self.wake.wait(0.1)
+                    self.wake.clear()
+                    continue
+                monitor = self.monitors[self.monitor]
+                try:
+                    if capturer is None or watched != monitor:
+                        if capturer:
+                            capturer.close()
+                        capturer, watched = None, monitor
+                        capturer = Capturer(monitor)
+                    self.refresh = True
+                    self._probed.wait(3)
+                    self._stream(channel, capturer, encoder, monitor)
+                except ChannelError:
+                    encoder.reset()
+                except Exception as exc:
+                    # Windows deniega la captura con el equipo bloqueado o en un aviso UAC.
+                    log.warning("captura interrumpida: %s", exc)
+                    if capturer:
+                        capturer.close()
+                    capturer = None
+                    encoder.reset()
+                    time.sleep(1)
+        finally:
+            _keep_awake(False)
+            if capturer:
+                capturer.close()
+
+    _seq = 0
+
+    def _stream(self, channel, capturer, encoder, monitor):
+        """Envía vídeo hasta que cambie la pantalla elegida o se corte la conexión."""
+        from .video import HEADER
+        pacer = self.pacer
+        next_time = last_change = time.monotonic()
+        refine = 0
+        while not self.ended and channel is self.channel and self.monitors[self.monitor] is monitor:
+            now = time.monotonic()
+            with self.pacer_lock:
+                free = pacer.can_send(now)
+                fps, rate, scale = pacer.fps, pacer.rate, pacer.scale
+            if not free:
+                # Se captura después de esperar: lo que se envía es siempre lo más reciente.
+                self.wake.clear()
+                self.wake.wait(0.05)
+                if channel.closed:
+                    raise ChannelError("err_closed")
+                continue
+            if now < next_time:
+                time.sleep(next_time - now)
+                now = time.monotonic()
+            next_time = max(next_time + 1 / fps, now - 1 / fps)
+
+            changed = capturer.grab()
+            if self.refresh:
+                self.refresh = False
+                encoder.reset()
+                changed = True
+            if changed:
+                last_change, refine = now, 6
+            elif refine:
+                # La pantalla se ha parado: unas imágenes más terminan de afinarla.
+                refine -= 1
+                next_time = now + 0.05
+            else:
+                calm = now - last_change > 0.5 and now > self.active_until
+                if calm and not capturer.cheap:
+                    next_time = now + 0.04  # en reposo se mira menos a menudo
+                if channel.closed:
+                    raise ChannelError("err_closed")
+                continue
+            if capturer.last is None:
+                continue
+            data, new = encoder.encode(capturer.last, self.quality, rate, scale)
+            if not data:
+                continue
+            self._seq += 1
+            with self.pacer_lock:
+                pacer.sent(self._seq, len(data), time.monotonic())
+            channel.send(b"V", HEADER.pack(self._seq, new) + data)
+
+
+def _keep_awake(on):
+    """Evita que Windows suspenda el equipo durante la sesión (vale para el hilo que llama)."""
+    if sys.platform == "win32":
+        import ctypes
+        continuous, system, display = 0x80000000, 1, 2
+        ctypes.windll.kernel32.SetThreadExecutionState(continuous | (system | display if on else 0))

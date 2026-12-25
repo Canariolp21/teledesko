@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Teledesko
+GenericName=Remote desktop
+GenericName[es]=Escritorio remoto
+GenericName[pt]=Ambiente de trabalho remoto
+Comment=View and control another computer
+Comment[es]=Ver y controlar otro equipo
+Comment[pt]=Ver e controlar outro computador
+Exec=teledesko
+Icon=teledesko
+Terminal=false
+Categories=Network;RemoteAccess;
+StartupWMClass=teledesko

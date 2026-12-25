@@ -1,0 +1,19 @@
+name: "Idea (español)"
+description: "Propón una mejora"
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: "Comprueba antes que nadie la haya pedido."
+  - type: textarea
+    id: field1
+    attributes:
+      label: "¿Qué necesitas hacer?"
+    validations:
+      required: true
+  - type: textarea
+    id: field2
+    attributes:
+      label: "¿Cómo te gustaría que funcionara?"
+    validations:
+      required: false

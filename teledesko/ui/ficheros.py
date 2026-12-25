@@ -1,0 +1,169 @@
+"""Ventana de transferencia: este equipo a la izquierda, el remoto a la derecha."""
+from pathlib import Path
+
+from PySide6.QtCore import QLocale, Qt
+from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QLineEdit, QProgressBar,
+                               QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+
+from ..ficheros import list_dir
+from ..i18n import tr
+from .tema import button, icon, label
+
+
+class Pane(QWidget):
+    """Explorador de una carpeta. `load(ruta)` pide su contenido."""
+
+    def __init__(self, title, load):
+        super().__init__()
+        self.load, self.folder, self.parent_path = load, "", None
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(label(title, "strong"))
+        row = QHBoxLayout()
+        row.setSpacing(4)
+        self.up = button("", "subtle", "up", lambda: self.load(self.parent_path), tr("up"))
+        self.path = QLineEdit()
+        self.path.returnPressed.connect(lambda: self.load(self.path.text()))
+        row.addWidget(button("", "subtle", "home", lambda: self.load(""), tr("home_folder")))
+        row.addWidget(self.up)
+        row.addWidget(self.path, 1)
+        layout.addLayout(row)
+        self.tree = QTreeWidget()
+        self.tree.setRootIsDecorated(False)
+        self.tree.setUniformRowHeights(True)
+        self.tree.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.tree.setHeaderLabels([tr("col_name"), tr("col_size")])
+        self.tree.header().setStretchLastSection(False)
+        self.tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.tree.header().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        self.tree.itemActivated.connect(self._open)
+        layout.addWidget(self.tree, 1)
+        self.error = label("", "muted", wrap=True)
+        self.error.hide()
+        layout.addWidget(self.error)
+
+    def _open(self, item, _):
+        entry = item.data(0, Qt.ItemDataRole.UserRole)
+        if entry["dir"]:
+            self.load(entry["path"])
+
+    def fill(self, listing):
+        failed = "error" in listing
+        self.error.setVisible(failed)
+        if failed:
+            self.error.setText(tr("tr_error", detail=tr(listing["error"])))
+            return
+        self.folder, self.parent_path = listing["path"], listing["parent"]
+        self.path.setText(self.folder)
+        self.up.setEnabled(self.parent_path is not None)
+        self.tree.clear()
+        folder_icon, file_icon, items = icon("files"), icon("file"), []
+        for entry in listing["entries"]:
+            size = "" if entry["dir"] else QLocale().formattedDataSize(entry["size"])
+            item = QTreeWidgetItem([entry["name"], size])
+            item.setIcon(0, folder_icon if entry["dir"] else file_icon)
+            item.setData(0, Qt.ItemDataRole.UserRole, entry)
+            items.append(item)
+        self.tree.addTopLevelItems(items)
+
+    def selected(self):
+        entries = [i.data(0, Qt.ItemDataRole.UserRole) for i in self.tree.selectedItems()]
+        return [e for e in entries if not e["dir"]]
+
+
+class FilesWindow(QWidget):
+    def __init__(self, client, bridge, peer):
+        super().__init__()
+        self.client, self.rows = client, {}
+        self.setObjectName("root")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.setWindowTitle(f"{tr('files')} · {peer}")
+        self.resize(940, 600)
+        self.local = Pane(tr("local_pc"), self._load_local)
+        self.remote = Pane(peer, lambda path: client.send(t="list", path=path))
+        middle = QVBoxLayout()
+        middle.addStretch()
+        self.send_button = button(tr("send"), "accent", "right", self._send)
+        self.send_button.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self.receive_button = button(tr("receive"), "accent", "left", self._receive)
+        middle.addWidget(self.send_button)
+        middle.addWidget(self.receive_button)
+        middle.addStretch()
+        panes = QHBoxLayout()
+        panes.setSpacing(12)
+        panes.addWidget(self.local, 1)
+        panes.addLayout(middle)
+        panes.addWidget(self.remote, 1)
+        self.transfers = QTreeWidget()
+        self.transfers.setRootIsDecorated(False)
+        self.transfers.setHeaderHidden(True)
+        self.transfers.setColumnCount(3)
+        self.transfers.setFixedHeight(130)
+        self.transfers.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.transfers.header().setStretchLastSection(True)
+        self.transfers.setColumnWidth(0, 320)
+        self.transfers.setColumnWidth(1, 260)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(16, 14, 16, 16)
+        root.setSpacing(10)
+        root.addWidget(label(tr("files_hint"), "muted"))
+        root.addLayout(panes, 1)
+        root.addWidget(self.transfers)
+        for pane, control in ((self.local, self.send_button), (self.remote, self.receive_button)):
+            control.setEnabled(False)
+            pane.tree.itemSelectionChanged.connect(
+                lambda p=pane, c=control: c.setEnabled(bool(p.selected())))
+        bridge.sig_listing.connect(self.remote.fill)
+        bridge.sig_transfer.connect(self._progress)
+        self._load_local("")
+        self.remote.load("")
+
+    def _load_local(self, path):
+        try:
+            self.local.fill(list_dir(path))
+        except OSError as exc:
+            self.local.fill({"error": exc.strerror or str(exc)})
+
+    def _add(self, tid, name, arrow, target):
+        item = QTreeWidgetItem([name, "", ""])
+        item.setIcon(0, icon(arrow))
+        self.transfers.insertTopLevelItem(0, item)
+        bar = QProgressBar()
+        bar.setRange(0, 1000)
+        bar.setTextVisible(False)
+        holder = QWidget()
+        holder.setObjectName("plain")
+        box = QHBoxLayout(holder)
+        box.setContentsMargins(8, 0, 8, 0)
+        box.addWidget(bar)
+        self.transfers.setItemWidget(item, 1, holder)
+        self.rows[tid] = (item, bar, target)
+
+    def _send(self):
+        for entry in self.local.selected():
+            try:
+                tid = self.client.upload(entry["path"], self.remote.folder)
+            except OSError as exc:
+                self.local.fill({"error": exc.strerror or str(exc)})
+                continue
+            self._add(tid, entry["name"], "right", self.remote)
+
+    def _receive(self):
+        for entry in self.remote.selected():
+            tid = self.client.download(entry["path"], Path(self.local.folder))
+            self._add(tid, entry["name"], "left", self.local)
+
+    def _progress(self, tid, state, done, total, detail):
+        if tid not in self.rows:
+            return
+        item, bar, target = self.rows[tid]
+        if state == "error":
+            del self.rows[tid]
+            item.setText(2, tr("tr_error", detail=tr(detail)) if detail else tr("tr_stopped"))
+            return
+        bar.setValue(int(1000 * done / total) if total else 1000)
+        size = QLocale().formattedDataSize
+        item.setText(2, tr("tr_done") if state == "done" else f"{size(done)} / {size(total)}")
+        if state == "done":
+            del self.rows[tid]
+            target.load(target.folder)

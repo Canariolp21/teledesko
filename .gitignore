@@ -1,0 +1,8 @@
+__pycache__/
+.venv/
+.pytest_cache/
+build/
+dist/
+linux/*.AppImage
+linux/*.tar.gz
+linux/SHA256SUMS-linux.txt

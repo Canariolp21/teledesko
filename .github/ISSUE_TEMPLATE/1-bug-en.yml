@@ -1,0 +1,41 @@
+name: "Bug report"
+description: "Something does not work as expected"
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Do not post IDs, passwords or personal data. To report a vulnerability, use the Security tab instead."
+  - type: textarea
+    id: field1
+    attributes:
+      label: "What happened?"
+      description: "What did you do, what did you expect and what happened?"
+    validations:
+      required: true
+  - type: input
+    id: field2
+    attributes:
+      label: "Teledesko version"
+      description: "Shown at the bottom left of the window."
+    validations:
+      required: true
+  - type: input
+    id: field3
+    attributes:
+      label: "Operating system on both computers (for example, Windows 11 or Ubuntu 24.04 with X11)"
+    validations:
+      required: true
+  - type: dropdown
+    id: field4
+    attributes:
+      label: "How were you connected?"
+      options: ["Local network", "Internet, direct", "Internet, through a relay", "It did not connect"]
+    validations:
+      required: true
+  - type: textarea
+    id: field5
+    attributes:
+      label: "Log"
+      description: "The relevant part of %APPDATA%\\Teledesko\\teledesko.log"
+    validations:
+      required: false

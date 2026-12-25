@@ -1,0 +1,42 @@
+Teledesko para Linux
+====================
+
+Funciona en equipos de 64 bits (x86_64) con Ubuntu 22.04, Linux Mint 21, Debian 12, Fedora 36 o posteriores.
+No hace falta instalar Python.
+
+APPIMAGE (un solo fichero, sin instalar)
+  1. Dale permiso de ejecución: botón derecho > Propiedades, o   chmod +x Teledesko-*.AppImage
+  2. Ábrelo con doble clic.
+  Si no se abre, instala FUSE (en Ubuntu y Debian: sudo apt install fuse3) o ejecútalo así:
+     ./Teledesko-*.AppImage --appimage-extract-and-run
+
+TAR.GZ (instalación manual, con acceso en el menú)
+  1. Descomprime el .tar.gz.
+  2. Abre un terminal en la carpeta y ejecuta:   ./instalar.sh
+     Con "sudo ./instalar.sh" se instala para todos los usuarios del equipo.
+  3. Abre Teledesko desde el menú de aplicaciones.
+  También se puede usar sin instalar: teledesko/teledesko
+
+DESINSTALAR
+  ./instalar.sh --quitar   (con sudo si se instaló con sudo)
+  Los ajustes se quedan en ~/.config/teledesko; bórralos a mano si no los quieres.
+
+ACTUALIZAR
+  Cierra Teledesko, descomprime la versión nueva y ejecuta otra vez ./instalar.sh.
+
+QUÉ FUNCIONA EN X11 Y EN WAYLAND
+  Controlar otros equipos desde Linux: en los dos.
+  Que otros vean y controlen este Linux: solo en una sesión X11 (Xorg). Wayland no deja capturar la pantalla
+  ni mover el ratón de esa forma, y Teledesko lo avisa en Inicio.
+  Para saber cuál usas:   echo $XDG_SESSION_TYPE
+  - Ubuntu 22.04 y 24.04: al iniciar sesión, elige "Ubuntu en Xorg" en la rueda dentada.
+  - Ubuntu 25.10 y posteriores, con su escritorio habitual (GNOME): ya no ofrece X11, así que no se puede.
+  - Linux Mint (Cinnamon) y Xfce suelen usar X11.
+
+CORTAFUEGOS
+  Si está activo, para entrar desde la red local hay que permitir TCP 21210 y UDP 21211:
+    Ubuntu, Mint:  sudo ufw allow 21210/tcp && sudo ufw allow 21211/udp
+    Fedora:        sudo firewall-cmd --permanent --add-port=21210/tcp --add-port=21211/udp
+                   sudo firewall-cmd --reload
+
+Registro de avisos y errores: ~/.config/teledesko/teledesko.log

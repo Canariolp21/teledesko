@@ -1,0 +1,167 @@
+<p align="center">
+  <img src="teledesko/recursos/icono.svg" width="96" alt="Ícone do Teledesko">
+</p>
+<h1 align="center">Teledesko</h1>
+<p align="center">
+  Ambiente de trabalho remoto de código aberto para Windows e Linux. Duas pessoas abrem-no, uma partilha o ID e a palavra-passe, e ficam ligadas.
+</p>
+<p align="center">
+  <a href="README.md">English</a> · <a href="README.es.md">Español</a> · <b>Português</b>
+</p>
+<p align="center">
+  <a href="../../releases/latest"><b>Transferir para Windows ou Linux</b></a>
+</p>
+
+![Uma sessão do Teledesko](docs/images/session-pt.png)
+
+> [!WARNING]
+> Esta é a primeira versão pública (1.0). Não passou por uma auditoria de segurança externa. Em Linux só foi testada no
+> Ubuntu com ecrãs virtuais, não em ambientes de uso diário. Leia [Segurança](#segurança) e [Limites conhecidos](#limites-conhecidos) antes de depender dela.
+
+## O que faz
+
+- **Ver e controlar** outro computador, pela rede local ou pela internet.
+- **Sem montar um servidor** nem criar uma conta. Cada computador tem um ID de 9 algarismos.
+- **Transferir ficheiros** nos dois sentidos. Os envios interrompidos continuam sozinhos.
+- **Área de transferência partilhada.** Copie um texto ou uma imagem num computador e cole-o no outro.
+- **Teclado no ecrã** para enviar ao computador remoto combinações como Alt+Tab ou Win+R.
+- **Agenda encriptada** para as suas ligações e palavras-passe, protegida por uma palavra-passe mestra.
+- **Fazer capturas** do computador remoto sem perda de qualidade.
+- **Fluido em redes fracas.** Vídeo H.264 até 60 fps que se adapta à ligação.
+- **Volta a ligar-se sozinho** se a ligação cair durante menos de um minuto, aproximadamente.
+- **Encriptação de ponta a ponta** e, por predefinição, a outra pessoa tem de aceitar cada ligação.
+- Interface em **português, inglês e espanhol**, com tema claro e escuro.
+
+## Instalar
+
+Os dois computadores precisam da mesma versão: se não coincidir, o Teledesko recusa a ligação e indica qual deve atualizar. Um computador com Windows e outro com Linux podem ligar-se entre si.
+
+### Windows
+
+1. Transfira o `Teledesko.exe` da [versão mais recente](../../releases/latest). Precisa de Windows de 64 bits e não requer instalação.
+2. Abra-o.
+
+O ficheiro não está assinado, por isso o Windows SmartScreen pode avisar na primeira vez: escolha **Mais informações > Executar
+mesmo assim** se o transferiu desta página. Cada versão inclui um ficheiro `SHA256SUMS.txt` para verificar a transferência.
+
+### Linux
+
+Precisa de um sistema de 64 bits (x86_64): Ubuntu 22.04, Linux Mint 21, Debian 12, Fedora 36 ou posteriores. Transfira um
+destes ficheiros da [versão mais recente](../../releases/latest):
+
+- **AppImage**, um só ficheiro que não requer instalação. Dê-lhe permissão de execução e abra-o:
+
+  ```sh
+  chmod +x Teledesko-*.AppImage
+  ./Teledesko-*.AppImage
+  ```
+
+  Se não abrir, instale o FUSE (`sudo apt install fuse3` no Ubuntu e no Debian) ou acrescente `--appimage-extract-and-run`.
+- **tar.gz**, para instalar à mão com entrada no menu. Descomprima-o e execute `./instalar.sh` na pasta, ou
+  `sudo ./instalar.sh` para todos os utilizadores. Para desinstalar, execute `./instalar.sh --remover`.
+
+Pode verificar a transferência com `SHA256SUMS-linux.txt`.
+
+> [!IMPORTANT]
+> Deixar que outros vejam e controlem um computador com Linux só funciona numa sessão **X11 (Xorg)**. Numa sessão **Wayland**
+> pode controlar outros computadores, e o Teledesko avisa no ecrã inicial. Com `echo $XDG_SESSION_TYPE` fica a saber qual usa.
+> No Ubuntu 22.04 e 24.04, escolha **Ubuntu em Xorg** na roda dentada ao iniciar sessão. O Ubuntu 25.10 e posteriores já não o
+> oferecem com o ambiente habitual.
+
+### A partir do código
+
+Precisa do [Python](https://www.python.org/downloads/) 3.12 ou posterior.
+
+- **Windows:** transfira o código e faça duplo clique em `iniciar.bat`. Para criar o `.exe`, faça duplo clique em `generar_exe.bat`.
+- **Linux:** para criar os pacotes, veja [como contribuir](docs/pt/CONTRIBUTING.md#pacotes-de-linux).
+
+  ```sh
+  python -m venv .venv
+  .venv/bin/pip install -r requirements.txt
+  .venv/bin/python main.py
+  ```
+
+## Ligar-se
+
+![Ecrã inicial](docs/images/home-pt.png)
+
+1. No computador que quer controlar, dite o **ID** e a **palavra-passe temporária**.
+2. No outro, escreva-os em **Controlar outro computador** e escolha **Ligar**.
+3. No primeiro computador, escolha **Aceitar**.
+
+O Teledesko lembra-se do último computador a que se ligou: da próxima vez só será precisa a palavra-passe.
+
+Se a firewall do Windows perguntar, permita o acesso em **redes privadas**. Numa rede local também pode usar o endereço IP.
+No Linux, se houver uma firewall ativa, permita TCP 21210 e UDP 21211, por exemplo com `sudo ufw allow 21210/tcp` e
+`sudo ufw allow 21211/udp`.
+
+Durante uma sessão, prima **Ctrl+Alt+Enter** para entrar ou sair do ecrã inteiro, ou use o botão da barra.
+Se alguém mover o rato no computador remoto, também vê o respetivo ponteiro a mover-se.
+No Windows, um círculo segue o ponteiro no computador remoto enquanto o move, para que quem lá está veja o que faz.
+
+![Teclado no ecrã](docs/images/keyboard-pt.png)
+
+### Agenda
+
+![Agenda](docs/images/address-book-pt.png)
+
+Escolha uma palavra-passe mestra com pelo menos 12 caracteres e adicione as suas ligações. Guarde a **palavra-passe fixa**
+do outro computador, que se define nas Definições dele: a temporária muda em cada ligação.
+
+Para tudo o resto, consulte o [manual do utilizador](docs/manual/teledesko-manual-pt.pdf) (PDF).
+
+## Segurança
+
+- O tráfego é encriptado de ponta a ponta com AES-256-GCM. Uma mensagem alterada, repetida ou fora de ordem fecha a ligação.
+- A palavra-passe nunca é enviada. O SPAKE2 impede que quem grave o tráfego teste palavras-passe sem ligação, e a chave é
+  combinada com ML-KEM-768 para resistir a futuros computadores quânticos.
+- A palavra-passe temporária muda em cada arranque, depois de cada sessão e após 5 tentativas falhadas.
+- Cinco tentativas falhadas bloqueiam a entrada durante 60 segundos, e o dobro de cada vez que se repete, até 15 minutos.
+- O ID não é secreto. O que protege o seu computador é a palavra-passe: dê-a apenas a pessoas de confiança.
+- A agenda é encriptada com AES-256-GCM. A chave é obtida da palavra-passe mestra com Argon2id (128 MB por tentativa). A
+  mestra não é guardada, por isso não pode ser recuperada se a esquecer. A agenda bloqueia-se após 10 minutos sem uso.
+- A área de transferência só é partilhada durante uma sessão e só com o que copiar enquanto está aberta, nunca se a sessão for
+  apenas de visualização. O que os gestores de palavras-passe marcam como privado não é enviado. Pode desativá-la nas Definições.
+- Se permitir a transferência de ficheiros, quem se ligar pode aceder a todos os ficheiros do seu utilizador.
+
+> [!CAUTION]
+> Ninguém legítimo lhe ligará de surpresa a pedir acesso ao seu computador. Se acontecer, é uma burla.
+
+Encontrou uma vulnerabilidade? Veja [como avisar](docs/pt/SECURITY.md).
+
+## Como funciona a ligação pela internet
+
+O Teledesko usa a biblioteca livre [iroh](https://iroh.computer) para encontrar o outro computador e abrir um caminho direto
+entre os dois routers. Quando a rede não o permite, os dados encriptados passam pelos retransmissores públicos do iroh. Estes
+não os podem ler, mas veem os endereços IP, a hora e a quantidade de dados.
+
+Esses serviços públicos são gratuitos, têm limite de tráfego e não oferecem garantias. Os seus autores recomendam-nos para
+desenvolvimento e uso pessoal. Pode desativar as ligações pela internet nas Definições. Numa rede local não são usados.
+
+### Portas
+
+Normalmente não é preciso alterá-las. Em **Definições > Portas** pode escolher:
+
+- **Porta na rede local** (TCP 21210), se outro programa a estiver a usar. A ligação pelo ID continua a funcionar da mesma
+  forma. Pelo IP é preciso acrescentar a porta, por exemplo `192.168.1.34:5000`.
+- **Porta para a internet** (UDP, automática). Uma fixa só é útil se a abrir no router para conseguir ligação direta.
+
+Os computadores encontram-se na rede local por UDP 21211, que não pode ser alterada.
+
+## Limites conhecidos
+
+- No Windows não mostra nem controla os avisos de administrador (UAC), o ecrã de bloqueio nem as janelas abertas como administrador.
+- Não é possível enviar Ctrl+Alt+Delete.
+- A área de transferência leva texto simples e imagens até 12 MB, não ficheiros nem texto formatado.
+- Ainda não há som, envio de pastas completas nem serviço do Windows para acesso sem supervisão.
+- No Linux, o ecrã só pode ser partilhado em sessões X11, não em Wayland. No macOS não foi testado.
+
+## Contribuir
+
+Agradecem-se avisos de erros, ideias e traduções. Veja [como contribuir](docs/pt/CONTRIBUTING.md).
+
+As alterações de cada versão estão no [registo de alterações](CHANGELOG.pt.md).
+
+## Licença
+
+[GPL-3.0-or-later](LICENSE). As bibliotecas que usa estão em [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

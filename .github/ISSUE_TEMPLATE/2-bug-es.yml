@@ -1,0 +1,41 @@
+name: "Error (español)"
+description: "Algo no funciona como debería"
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "No publiques ID, contraseñas ni datos personales. Para avisar de una vulnerabilidad, usa la pestaña Security."
+  - type: textarea
+    id: field1
+    attributes:
+      label: "¿Qué ha pasado?"
+      description: "¿Qué hiciste, qué esperabas y qué ocurrió?"
+    validations:
+      required: true
+  - type: input
+    id: field2
+    attributes:
+      label: "Versión de Teledesko"
+      description: "Aparece abajo a la izquierda en la ventana."
+    validations:
+      required: true
+  - type: input
+    id: field3
+    attributes:
+      label: "Sistema operativo de los dos equipos (por ejemplo, Windows 11 o Ubuntu 24.04 con X11)"
+    validations:
+      required: true
+  - type: dropdown
+    id: field4
+    attributes:
+      label: "¿Cómo estabas conectado?"
+      options: ["Red local", "Internet, directa", "Internet, por repetidor", "No llegó a conectar"]
+    validations:
+      required: true
+  - type: textarea
+    id: field5
+    attributes:
+      label: "Registro"
+      description: "La parte que interese de %APPDATA%\\Teledesko\\teledesko.log"
+    validations:
+      required: false

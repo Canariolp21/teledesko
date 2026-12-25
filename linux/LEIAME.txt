@@ -1,0 +1,42 @@
+Teledesko para Linux
+====================
+
+Funciona em computadores de 64 bits (x86_64) com Ubuntu 22.04, Linux Mint 21, Debian 12, Fedora 36 ou posteriores.
+Não é preciso instalar o Python.
+
+APPIMAGE (um só ficheiro, sem instalar)
+  1. Dê-lhe permissão de execução: botão direito > Propriedades, ou   chmod +x Teledesko-*.AppImage
+  2. Abra-o com duplo clique.
+  Se não abrir, instale o FUSE (em Ubuntu e Debian: sudo apt install fuse3) ou execute-o assim:
+     ./Teledesko-*.AppImage --appimage-extract-and-run
+
+TAR.GZ (instalação manual, com entrada no menu)
+  1. Descomprima o .tar.gz.
+  2. Abra um terminal na pasta e execute:   ./instalar.sh
+     Com "sudo ./instalar.sh" é instalado para todos os utilizadores do computador.
+  3. Abra o Teledesko no menu de aplicações.
+  Também funciona sem instalar: teledesko/teledesko
+
+DESINSTALAR
+  ./instalar.sh --remover   (com sudo se foi instalado com sudo)
+  As definições ficam em ~/.config/teledesko; apague-as à mão se não as quiser.
+
+ATUALIZAR
+  Feche o Teledesko, descomprima a versão nova e execute de novo ./instalar.sh.
+
+O QUE FUNCIONA EM X11 E EM WAYLAND
+  Controlar outros computadores a partir do Linux: em ambos.
+  Deixar que outros vejam e controlem este Linux: só numa sessão X11 (Xorg). O Wayland não deixa capturar o ecrã
+  nem mover o rato dessa forma, e o Teledesko avisa em Início.
+  Para saber qual usa:   echo $XDG_SESSION_TYPE
+  - Ubuntu 22.04 e 24.04: ao iniciar sessão, escolha "Ubuntu em Xorg" na roda dentada.
+  - Ubuntu 25.10 e posteriores, com o ambiente habitual (GNOME): já não oferece X11, por isso não é possível.
+  - Linux Mint (Cinnamon) e Xfce costumam usar X11.
+
+FIREWALL
+  Se estiver ativa, para entrar a partir da rede local é preciso permitir TCP 21210 e UDP 21211:
+    Ubuntu, Mint:  sudo ufw allow 21210/tcp && sudo ufw allow 21211/udp
+    Fedora:        sudo firewall-cmd --permanent --add-port=21210/tcp --add-port=21211/udp
+                   sudo firewall-cmd --reload
+
+Registo de avisos e erros: ~/.config/teledesko/teledesko.log

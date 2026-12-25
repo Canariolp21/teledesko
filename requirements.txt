@@ -1,0 +1,9 @@
+PySide6-Essentials>=6.12,<7
+mss>=10.2
+numpy>=1.26
+av>=19,<20
+pynput>=1.7.7
+cryptography>=51
+spake2>=0.9
+iroh>=2.0,<3
+dxcam>=0.3,<0.4; sys_platform == "win32"
