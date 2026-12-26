@@ -14,8 +14,8 @@
 ![Uma sessão do Teledesko](docs/images/session-pt.png)
 
 > [!WARNING]
-> Esta é a primeira versão pública (1.0). Não passou por uma auditoria de segurança externa. Em Linux só foi testada no
-> Ubuntu com ecrãs virtuais, não em ambientes de uso diário. Leia [Segurança](#segurança) e [Limites conhecidos](#limites-conhecidos) antes de depender dela.
+> O Teledesko não passou por uma auditoria de segurança externa. Em Linux só foi testado no Ubuntu com ecrãs virtuais, não em
+> ambientes de uso diário. O serviço do Windows da 1.1 é novo. Leia [Segurança](#segurança) e [Limites conhecidos](#limites-conhecidos) antes de depender dela.
 
 ## O que faz
 
@@ -28,6 +28,8 @@
 - **Fazer capturas** do computador remoto sem perda de qualidade, na pasta que escolher.
 - **Fluido em redes fracas.** Vídeo H.264 até 60 fps que se adapta à ligação.
 - **Volta a ligar-se sozinho** se a ligação cair durante menos de um minuto, aproximadamente.
+- **Fica na área de notificação** e pode abrir ao iniciar sessão.
+- **Acesso sem ninguém presente no Windows**, mesmo após reiniciar e sem sessão iniciada, com um serviço opcional.
 - **Encriptação de ponta a ponta** e, por predefinição, a outra pessoa tem de aceitar cada ligação.
 - Interface em **português, inglês e espanhol**, com tema claro e escuro.
 
@@ -62,10 +64,9 @@ destes ficheiros da [versão mais recente](../../releases/latest):
 Pode verificar a transferência com `SHA256SUMS-linux.txt`.
 
 > [!IMPORTANT]
-> Deixar que outros vejam e controlem um computador com Linux só funciona numa sessão **X11 (Xorg)**. Numa sessão **Wayland**
-> pode controlar outros computadores, e o Teledesko avisa no ecrã inicial. Com `echo $XDG_SESSION_TYPE` fica a saber qual usa.
-> No Ubuntu 22.04 e 24.04, escolha **Ubuntu em Xorg** na roda dentada ao iniciar sessão. O Ubuntu 25.10 e posteriores já não o
-> oferecem com o ambiente habitual.
+> Num ambiente **Wayland**, o sistema pede permissão na primeira vez que alguém se liga, ou quando escolhe **Dar permissão agora**
+> em Início. Ative também a opção de interação remota nessa janela: caso contrário, só poderão ver o ecrã. Depois lembra-se da sua
+> resposta. Os ambientes sem portal de controlo remoto, como o Sway ou o Hyprland, só podem ser vistos.
 
 ### A partir do código
 
@@ -100,6 +101,24 @@ No Windows, um círculo segue o ponteiro no computador remoto enquanto o move, p
 
 ![Teclado no ecrã](docs/images/keyboard-pt.png)
 
+### Área de notificação e arranque automático
+
+Ao minimizar ou fechar a janela, o Teledesko vai para a área de notificação e continua a aceitar ligações. Clique no ícone com o botão
+direito para mostrar a janela ou sair. Em **Definições > Arranque e área de notificação** pode fazer com que abra ao iniciar sessão, ou
+que ao minimizar fique na barra de tarefas. Nos ambientes Linux sem área de notificação, fechar a janela fecha o programa.
+
+### Entrar sem ninguém presente (Windows)
+
+O **serviço do Windows** permite ligar-se após um reinício, antes de alguém iniciar sessão, e controlar o ecrã de início de sessão, o de
+bloqueio e os avisos de administrador. Está desativado por predefinição. Para o ativar:
+
+1. Em **Definições**, defina uma **palavra-passe fixa**.
+2. Ative **Serviço do Windows** e dê permissão de administrador.
+
+Com uma palavra-passe fixa, o Teledesko não pede permissão em cada ligação, esteja ou não alguém presente. Se alguém tiver a sessão
+iniciada, mostra-lhe quem está ligado. O serviço remove-se com o mesmo interruptor, e com ele apaga-se a palavra-passe fixa. Depois de
+atualizar o `Teledesko.exe`, escolha **Atualizar** nas Definições para atualizar também o serviço.
+
 ### Agenda
 
 ![Agenda](docs/images/address-book-pt.png)
@@ -122,6 +141,9 @@ Para tudo o resto, consulte o [manual do utilizador](docs/manual/teledesko-manua
   nas Definições pode alterar esse tempo ou desativar o bloqueio.
 - A área de transferência só é partilhada durante uma sessão e só com o que copiar enquanto está aberta, nunca se a sessão for
   apenas de visualização. O que os gestores de palavras-passe marcam como privado não é enviado. Pode desativá-la nas Definições.
+- O serviço do Windows funciona com todas as permissões do sistema. Por isso exige uma palavra-passe fixa, só é executado a partir de uma
+  cópia na pasta de programas, e alterar quem pode entrar pede permissão de administrador. Os ficheiros são transferidos com as permissões
+  de quem tem a sessão iniciada, e são recusados se não houver ninguém.
 - Só quem se liga pode iniciar uma transferência de ficheiros, nos dois sentidos. Se a permitir, quem se ligar pode aceder a todos os ficheiros do seu utilizador.
 
 > [!CAUTION]
@@ -150,11 +172,13 @@ Os computadores encontram-se na rede local por UDP 21211, que não pode ser alte
 
 ## Limites conhecidos
 
-- No Windows não mostra nem controla os avisos de administrador (UAC), o ecrã de bloqueio nem as janelas abertas como administrador.
+- Sem o serviço do Windows, não mostra nem controla os avisos de administrador (UAC), o ecrã de bloqueio nem as janelas abertas como administrador.
 - Não é possível enviar Ctrl+Alt+Delete.
 - A área de transferência leva texto simples e imagens até 12 MB, não ficheiros nem texto formatado.
-- Ainda não há som, envio de pastas completas nem serviço do Windows para acesso sem supervisão.
-- No Linux, o ecrã só pode ser partilhado em sessões X11, não em Wayland. No macOS não foi testado.
+- Terminar a sessão do Windows corta a ligação: volte a ligar-se para chegar ao ecrã de início de sessão.
+- Ainda não há som, envio de pastas completas nem um serviço para entrar sem ninguém presente no Linux.
+- Ao controlar um ambiente Wayland, só é possível escrever os carateres da sua disposição de teclado, e a área de transferência só é partilhada enquanto o Teledesko for lá a janela ativa.
+- No macOS não foi testado.
 
 ## Contribuir
 

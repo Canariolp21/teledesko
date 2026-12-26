@@ -21,7 +21,7 @@ unused = re.compile(r"plugins/(platformthemes/libqgtk3|egldeviceintegrations|gen
 # sistema: con unas más antiguas, no habría OpenGL. Es la lista habitual de los AppImage.
 system = re.compile(r"^lib(stdc\+\+|gcc_s|mvec|gbm|drm|expat|z|zstd|X11|X11-xcb|Xext|xcb-glx|fontconfig|freetype"
                     r"|glib-2\.0|gobject-2\.0|gio-2\.0|gmodule-2\.0|gthread-2\.0|mount|blkid|selinux|systemd"
-                    r"|uuid|com_err|keyutils)\.so")
+                    r"|uuid|com_err|keyutils|pipewire-0\.3)\.so")
 a.binaries = [item for item in a.binaries if not unused.search(item[0]) and not system.search(item[0])]
 exe = EXE(PYZ(a.pure), a.scripts, exclude_binaries=True, name="teledesko", console=False, upx=False)
 COLLECT(exe, a.binaries, a.datas, name="teledesko", upx=False)

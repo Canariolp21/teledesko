@@ -26,12 +26,17 @@ UPDATE
 
 WHAT WORKS ON X11 AND WAYLAND
   Controlling other computers from Linux: on both.
-  Letting others see and control this Linux computer: only in an X11 (Xorg) session. Wayland doesn't allow
-  capturing the screen or moving the mouse that way, and Teledesko says so on its Home page.
+  Letting others see and control this Linux computer: on both.
+  On X11 there is nothing to do. On Wayland, the desktop asks for permission the first time someone connects, or when
+  you choose "Allow now" on the Home page. Turn on remote interaction in that window too, or they can only view.
+  It needs PipeWire and the desktop portal, which GNOME and KDE include. It has only been tested with GNOME.
+  Desktops with no remote control portal, such as Sway or Hyprland, can only be viewed.
   To find out which one you use:   echo $XDG_SESSION_TYPE
-  - Ubuntu 22.04 and 24.04: when you log in, choose "Ubuntu on Xorg" from the gear menu.
-  - Ubuntu 25.10 and later with its usual desktop (GNOME): X11 is no longer offered, so it isn't possible.
-  - Linux Mint (Cinnamon) and Xfce usually run on X11.
+
+SYSTEM TRAY AND AUTOMATIC START
+  Closing the window keeps Teledesko in the tray: to close it, right-click its icon and choose "Exit".
+  If the desktop has no tray (GNOME without an extension), closing the window exits the program.
+  Automatic start is turned on in Settings. If you move the AppImage to another folder, open it once again.
 
 FIREWALL
   If it is on, allow TCP 21210 and UDP 21211 to be reached from the local network:

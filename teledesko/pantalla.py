@@ -12,7 +12,10 @@ log = logging.getLogger("pantalla")
 
 def monitors():
     if wayland():
-        raise RuntimeError("Wayland no permite capturar la pantalla")
+        from . import portal
+        if not portal.current:
+            raise RuntimeError("no hay permiso para ver la pantalla")
+        return portal.current.monitors
     with mss.MSS() as grabber:
         # El primero de la lista es el escritorio completo; se usan los reales.
         return [dict(left=m["left"], top=m["top"], width=m["width"], height=m["height"])
@@ -72,6 +75,9 @@ class Capturer:
 
     def __init__(self, monitor):
         self.last, self.source = None, None
+        if wayland():
+            from .portal import Source
+            self.source = Source(monitor)  # solo entrega algo cuando la pantalla cambia
         if sys.platform == "win32":
             try:
                 self.source = DxSource(monitor)
@@ -97,9 +103,13 @@ def png(monitor) -> bytes:
     """Captura sin pérdida de una pantalla."""
     from PySide6.QtCore import QBuffer, QIODevice
     from PySide6.QtGui import QImage
-    source = MssSource(monitor)
+    if wayland():
+        from .portal import Source
+        source = Source(monitor)
+    else:
+        source = MssSource(monitor)
     try:
-        pixels = source.grab()
+        pixels = source.stream.latest() if wayland() else source.grab()
         height, width = pixels.shape[:2]
         image = QImage(pixels.data, width, height, width * 4, QImage.Format.Format_RGB32)
         buffer = QBuffer()

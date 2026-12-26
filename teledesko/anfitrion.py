@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 
-from . import DIRECT_PORT
+from . import DIRECT_PORT, quien
 from .canal import ChannelError, derive_password, host_handshake
 from .config import new_password, wayland
 from .ficheros import Transfers, list_dir, pack_clip, unpack_clip
@@ -28,6 +28,18 @@ POINTER_SECONDS = 0.02
 INPUT_KINDS = {"move", "button", "wheel", "key", "text", "combo", "release"}
 
 
+def fixed_credentials(password):
+    """Lo que se guarda de una contraseña fija, que no es la contraseña; vacío si no hay."""
+    salt = secrets.token_bytes(16) if password else b""
+    secret = derive_password(password, salt) if password else b""
+    return {"fixed_salt": salt.hex(), "fixed_secret": secret.hex()}
+
+
+def asks(config):
+    """La contraseña fija es para entrar sin nadie delante: con ella no se pide permiso."""
+    return config["ask"] and not config["fixed_secret"]
+
+
 class Host:
     """`events` recibe avisos desde otros hilos:
     password(texto), internet(estado), lan(ok), ask(nombre, origen, responder),
@@ -35,9 +47,14 @@ class Host:
     pointer(x, y, si el sistema lo oculta), o pointer(None) si lo mueve alguien de aquí.
     """
 
+    # El servicio de Windows trabaja también en las pantallas de Windows: follow() pasa el hilo que lo
+    # llama al escritorio que se ve, y dice si ha cambiado; type_text(texto, escribir) escribe en ellas.
+    follow = staticmethod(lambda: False)
+    type_text = None
+
     def __init__(self, config, events):
         self.config, self.events = config, events
-        self._server = None
+        self._server = self._responder = None
         self.session = None
         self.failures, self.locked_until, self.lock_seconds = 0, 0.0, LOCK_SECONDS
         self._lock = threading.Lock()
@@ -58,10 +75,10 @@ class Host:
         self.events.password(self.password)
 
     def set_fixed_password(self, password):
-        salt = secrets.token_bytes(16) if password else b""
-        secret = derive_password(password, salt) if password else b""
-        self.config["fixed_salt"] = salt.hex()
-        self.config["fixed_secret"] = secret.hex()
+        self.config.data.update(fixed_credentials(password))
+        if not password:
+            self.config.data["ask"] = True
+        self.config.save()
         self.refresh_password()
 
     # --- escucha ---
@@ -72,13 +89,24 @@ class Host:
     def start(self):
         self.restart_lan()
         try:
-            DiscoveryResponder(lambda: self.config["id"], self.config.name, lambda: self.port).start()
+            self._responder = DiscoveryResponder(lambda: self.config["id"], self.config.name, lambda: self.port)
+            self._responder.start()
         except OSError as exc:  # se puede entrar por la IP, pero no buscar este equipo por su ID
             log.warning("no se responde a las búsquedas en la red local: %s", exc)
         self.restart_internet()
 
-    def restart_lan(self):
-        """Empieza a escuchar en el puerto elegido. Las sesiones abiertas no se cortan."""
+    def stop(self):
+        """Deja de aceptar conexiones y corta la que haya."""
+        self.disconnect()
+        self._stop_lan()
+        if self._responder:
+            self._responder.stop()
+            self._responder = None
+        if self._listener:
+            self._listener.stop()
+            self._listener = None
+
+    def _stop_lan(self):
         if self._server:
             server, self._server = self._server, None
             try:
@@ -86,6 +114,10 @@ class Host:
             except OSError:
                 pass
             server.close()
+
+    def restart_lan(self):
+        """Empieza a escuchar en el puerto elegido. Las sesiones abiertas no se cortan."""
+        self._stop_lan()
         try:
             self._server = socket.create_server(("", self.port))
         except OSError as exc:
@@ -194,7 +226,7 @@ class Host:
             if busy:
                 channel.send_json(t="refused", reason="err_busy")
                 return
-            if self.config["ask"]:
+            if asks(self.config):
                 channel.send_json(t="waiting")
                 answer, ready = [], threading.Event()
                 self.events.ask(channel.peer["name"], origin,
@@ -205,6 +237,8 @@ class Host:
                 if not (answer and answer[0]):
                     channel.send_json(t="refused", reason="err_denied")
                     return
+            if wayland():
+                self._ask_desktop(channel, session)
             log.info("sesión iniciada desde %s", origin)
             self.events.session(channel.peer["name"])
             session.run()
@@ -215,15 +249,33 @@ class Host:
         finally:
             session.channel.close()
             if not busy:
+                if wayland():
+                    from .portal import close_desktop
+                    close_desktop()
                 self.session = None
                 self.events.session(None)
                 if self.password:
                     self.refresh_password()  # cada contraseña temporal sirve para una sesión
 
+    def _ask_desktop(self, channel, session):
+        """En Wayland, la primera vez el escritorio pregunta a la persona qué pantallas comparte."""
+        from .portal import open_desktop
+
+        def ask():
+            try:
+                open_desktop(self.config, lambda: session.finish("err_ended"))
+            except Exception as exc:  # sin portal, sin permiso, sin PipeWire...
+                log.warning("no se puede ver la pantalla: %s", exc)
+
+        asking = threading.Thread(target=ask, daemon=True)
+        asking.start()
+        while asking.is_alive():
+            channel.send_json(t="waiting")
+            asking.join(2)
+
     def disconnect(self):
         if self.session:
             self.session.finish("err_ended")
-
 
     def send_clipboard(self, kind, data):
         session = self.session
@@ -231,9 +283,14 @@ class Host:
             session.send_clipboard(kind, data)
 
 
+class DesktopChanged(Exception):
+    """Windows ha pasado a otra pantalla: inicio de sesión, bloqueo, aviso de administrador..."""
+
+
 class Session:
     def __init__(self, host, channel):
         self.channel, self.config = channel, host.config
+        self.follow, self.type_text = host.follow, host.type_text
         self.transfers = Transfers(lambda *a: None, self._file_request, self._on_clip)
         self.on_clipboard, self.on_pointer = host.events.clipboard, host.events.pointer
         self.monitors, self.monitor = [], 0
@@ -257,6 +314,7 @@ class Session:
             from .pantalla import monitors
             from .ritmo import Pacer
             self.pacer = Pacer(MAX_FPS)
+            self.follow()
             self.monitors = monitors()
         except Exception as exc:
             log.warning("captura no disponible: %s", exc)
@@ -343,13 +401,13 @@ class Session:
 
     # --- órdenes ---
     def _control_allowed(self):
-        if not self.config["allow_control"] or wayland():
+        if not self.config["allow_control"]:
             self._release()
             return False
         if self.injector is None:
             try:
                 from .entrada import InputInjector
-                self.injector = InputInjector()
+                self.injector = InputInjector(self.type_text)
             except Exception as exc:  # pynput falla de muchas formas sin escritorio
                 log.warning("control no disponible: %s", exc)
         return self.injector is not None
@@ -384,6 +442,7 @@ class Session:
             if kind in INPUT_KINDS:
                 self.active_until = time.monotonic() + 1
                 if self.monitors and self._control_allowed():
+                    self.follow()
                     self.injector.handle(msg, self.monitors[self.monitor])
             elif kind == "ack":
                 with self.pacer_lock:
@@ -439,7 +498,8 @@ class Session:
         if not self.config["allow_files"]:
             return dict(t="listing", error="err_not_allowed")
         try:
-            return dict(t="listing", **list_dir(path))
+            with quien.acting():
+                return dict(t="listing", **list_dir(path))
         except (OSError, ValueError) as exc:
             return dict(t="listing", error=str(getattr(exc, "strerror", None) or exc))
 
@@ -449,12 +509,14 @@ class Session:
         try:
             if kind == "shot":
                 from .pantalla import png
+                self.follow()
                 data = png(self.monitors[self.monitor])
                 self.transfers.send_stream(tid, io.BytesIO(data), "captura.png", len(data))
             elif not self.config["allow_files"]:
                 raise PermissionError("err_not_allowed")
             elif kind == "get":
-                self.transfers.send_file(tid, str(msg["path"]))
+                with quien.acting():
+                    self.transfers.send_file(tid, str(msg["path"]))
             elif kind == "file_begin":
                 self.transfers.expect(tid, str(msg["folder"]))
                 return True
@@ -474,6 +536,11 @@ class Session:
         last = None
         while not self.ended:
             time.sleep(POINTER_SECONDS)
+            try:
+                self.follow()
+            except OSError:  # Windows está cambiando de pantalla
+                time.sleep(0.2)
+                continue
             try:
                 if self.pointer_refresh:
                     self.pointer_refresh, last = False, None
@@ -520,6 +587,7 @@ class Session:
                     continue
                 monitor = self.monitors[self.monitor]
                 try:
+                    self.follow()
                     if capturer is None or watched != monitor:
                         if capturer:
                             capturer.close()
@@ -531,17 +599,35 @@ class Session:
                 except ChannelError:
                     encoder.reset()
                 except Exception as exc:
-                    # Windows deniega la captura con el equipo bloqueado o en un aviso UAC.
-                    log.warning("captura interrumpida: %s", exc)
+                    # Sin el servicio, Windows deniega la captura con el equipo bloqueado o en un aviso UAC.
+                    changed = isinstance(exc, DesktopChanged)
+                    if not changed:
+                        log.warning("captura interrumpida: %s", exc)
                     if capturer:
                         capturer.close()
                     capturer = None
                     encoder.reset()
-                    time.sleep(1)
+                    if not changed:
+                        time.sleep(1)
+                    self._check_monitors()
         finally:
             _keep_awake(False)
             if capturer:
                 capturer.close()
+
+    def _check_monitors(self):
+        """El inicio de sesión puede verse con otra resolución: avisa si las pantallas ya no son las mismas."""
+        from .pantalla import monitors
+        try:
+            now = monitors()
+        except Exception as exc:
+            log.warning("no se ven las pantallas: %s", exc)
+            return
+        if now and now != self.monitors:
+            self.monitor = min(self.monitor, len(now) - 1)
+            self.monitors = now
+            self.pointer_refresh = True
+            self._reply(dict(t="screens", monitors=now))
 
     _seq = 0
 
@@ -568,6 +654,8 @@ class Session:
                 now = time.monotonic()
             next_time = max(next_time + 1 / fps, now - 1 / fps)
 
+            if self.follow():
+                raise DesktopChanged
             changed = capturer.grab()
             if self.refresh:
                 self.refresh = False

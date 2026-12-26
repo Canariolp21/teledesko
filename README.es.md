@@ -14,8 +14,8 @@
 ![Una sesión de Teledesko](docs/images/session-es.png)
 
 > [!WARNING]
-> Esta es la primera versión pública (1.0). No ha pasado una auditoría de seguridad externa. En Linux solo se ha probado en
-> Ubuntu con pantallas virtuales, no en escritorios de uso diario.
+> Teledesko no ha pasado una auditoría de seguridad externa. En Linux solo se ha probado en Ubuntu con pantallas virtuales, no en
+> escritorios de uso diario. El servicio de Windows de la 1.1 es nuevo.
 > Lee [Seguridad](#seguridad) y [Límites conocidos](#límites-conocidos) antes de depender de ella.
 
 ## Qué hace
@@ -29,6 +29,8 @@
 - **Hacer capturas** del equipo remoto sin pérdida de calidad, en la carpeta que elijas.
 - **Fluido en redes malas.** Vídeo H.264 de hasta 60 fps que se adapta a la conexión.
 - **Se reconecta solo** si la conexión se corta durante menos de un minuto, aproximadamente.
+- **Se queda en la bandeja del sistema** y puede abrirse al iniciar sesión.
+- **Acceso sin nadie delante en Windows**, incluso tras reiniciar y sin iniciar sesión, con un servicio opcional.
 - **Cifrado de extremo a extremo** y, por defecto, la otra persona tiene que aceptar cada conexión.
 - Interfaz en **español, inglés y portugués**, con tema claro y oscuro.
 
@@ -63,10 +65,9 @@ estos ficheros de la [última versión](../../releases/latest):
 Puedes comprobar la descarga con `SHA256SUMS-linux.txt`.
 
 > [!IMPORTANT]
-> Que otros vean y controlen un equipo Linux solo funciona en una sesión **X11 (Xorg)**. En una sesión **Wayland** puedes
-> controlar otros equipos, y Teledesko lo avisa en la pantalla de inicio. Con `echo $XDG_SESSION_TYPE` sabrás cuál usas. En
-> Ubuntu 22.04 y 24.04, elige **Ubuntu en Xorg** en la rueda dentada al iniciar sesión. Ubuntu 25.10 y posteriores ya no lo
-> ofrecen con su escritorio habitual.
+> En un escritorio **Wayland**, el sistema pide permiso la primera vez que alguien se conecta, o cuando pulsas **Dar permiso
+> ahora** en Inicio. Activa también la opción de interacción remota en esa ventana: si no, solo podrán ver la pantalla. Después
+> recuerda tu respuesta. Los escritorios sin portal de control remoto, como Sway o Hyprland, solo se pueden ver.
 
 ### Desde el código
 
@@ -101,6 +102,24 @@ En Windows, un círculo sigue al puntero en el equipo remoto mientras lo mueves,
 
 ![Teclado en pantalla](docs/images/keyboard-es.png)
 
+### Bandeja e inicio automático
+
+Al minimizar o cerrar la ventana, Teledesko va a la bandeja del sistema y sigue aceptando conexiones. Pulsa su icono con el botón
+derecho para mostrar la ventana o salir. En **Ajustes > Inicio y bandeja del sistema** puedes hacer que se abra al iniciar sesión, o
+que al minimizar se quede en la barra de tareas. En los escritorios de Linux sin bandeja, cerrar la ventana cierra el programa.
+
+### Entrar sin nadie delante (Windows)
+
+El **servicio de Windows** permite conectarse tras un reinicio, antes de que nadie inicie sesión, y controlar la pantalla de inicio de
+sesión, la de bloqueo y los avisos de administrador. Está desactivado por defecto. Para activarlo:
+
+1. En **Ajustes**, pon una **contraseña fija**.
+2. Activa **Servicio de Windows** y da permiso de administrador.
+
+Con una contraseña fija, Teledesko no pide permiso en cada conexión, haya o no alguien delante. Si alguien ha iniciado sesión, le
+muestra quién está conectado. El servicio se quita con el mismo interruptor, y con él se borra su contraseña fija. Tras cambiar
+`Teledesko.exe` por una versión nueva, pulsa **Actualizar** en Ajustes para actualizar también el servicio.
+
 ### Agenda
 
 ![Agenda](docs/images/address-book-es.png)
@@ -123,6 +142,9 @@ Para todo lo demás, consulta el [manual de usuario](docs/manual/teledesko-manua
   en Ajustes se puede cambiar ese tiempo o desactivar el bloqueo.
 - El portapapeles solo se comparte durante una sesión y solo con lo que copies mientras está abierta, nunca si la sesión es de
   solo ver. No se envía lo que los gestores de contraseñas marcan como privado. Se puede desactivar en Ajustes.
+- El servicio de Windows funciona con todos los permisos del sistema. Por eso exige una contraseña fija, solo se ejecuta desde una copia
+  en Archivos de programa, y cambiar quién puede entrar pide permiso de administrador. Los ficheros se transfieren con los permisos de la
+  persona que ha iniciado sesión, y se rechazan si no hay nadie.
 - Solo quien se conecta puede iniciar una transferencia de ficheros, en los dos sentidos. Si la permites, quien se conecte puede acceder a todos los ficheros de tu usuario.
 
 > [!CAUTION]
@@ -151,11 +173,13 @@ Los equipos se encuentran en la red local por UDP 21211, que no se puede cambiar
 
 ## Límites conocidos
 
-- En Windows no se ven ni se controlan los avisos de administrador (UAC), la pantalla de bloqueo ni las ventanas abiertas como administrador.
+- Sin el servicio de Windows, no se ven ni se controlan los avisos de administrador (UAC), la pantalla de bloqueo ni las ventanas abiertas como administrador.
 - No se puede enviar Ctrl+Alt+Supr.
 - El portapapeles lleva texto sin formato e imágenes de hasta 12 MB, no ficheros ni texto con formato.
-- Aún no hay sonido, envío de carpetas completas ni servicio de Windows para acceso desatendido.
-- En Linux, la pantalla solo se puede compartir en sesiones X11, no en Wayland. En macOS no se ha probado.
+- Cerrar la sesión de Windows corta la conexión: vuelve a conectarte para llegar a la pantalla de inicio de sesión.
+- Aún no hay sonido, envío de carpetas completas ni un servicio para entrar sin nadie delante en Linux.
+- Al controlar un escritorio Wayland, solo se pueden escribir los caracteres de su distribución de teclado, y el portapapeles solo se comparte mientras Teledesko es allí la ventana activa.
+- En macOS no se ha probado.
 
 ## Colaborar
 

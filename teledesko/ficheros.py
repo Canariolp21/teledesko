@@ -15,6 +15,7 @@ import time
 from collections import deque
 from pathlib import Path
 
+from . import quien
 from .canal import ChannelError
 
 log = logging.getLogger("ficheros")
@@ -51,7 +52,7 @@ def list_dir(path):
         drives = [f"{d}:\\" for d in string.ascii_uppercase if os.path.exists(f"{d}:\\")]
         return {"path": "/", "parent": None,
                 "entries": [{"name": d, "path": d, "dir": True, "size": 0} for d in drives]}
-    folder = Path(path).resolve() if path else Path.home()
+    folder = Path(path).resolve() if path else quien.home()
     entries = []
     with os.scandir(folder) as items:
         for item in items:
@@ -368,7 +369,8 @@ class Transfers:
 
     def _guarded(self, tid, action, *args):
         try:
-            action(tid, *args)
+            with quien.acting():
+                action(tid, *args)
         except (OSError, ValueError) as exc:
             self._drop(tid, _reason(exc))
             self._tell(t="file_error", id=tid, error=_reason(exc))
@@ -420,7 +422,11 @@ class Transfers:
             sent.stream.close()
         if got and got.file:
             got.file.close()
-            got.part.unlink(missing_ok=True)
+            try:
+                with quien.acting():
+                    got.part.unlink(missing_ok=True)
+            except OSError as exc:
+                log.warning("quedó un fichero a medias: %s", exc)
         if sent or got:
             self.on_event(tid, "error", 0, (sent or got).size, detail)
 

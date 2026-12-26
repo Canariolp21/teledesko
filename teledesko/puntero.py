@@ -3,6 +3,8 @@ import ctypes
 import logging
 import sys
 
+from .config import wayland
+
 log = logging.getLogger("puntero")
 VISIBLE, SM_MOUSEPRESENT = 1, 19
 # Cursores de Windows (IDC_*). Los propios de cada programa se muestran como una flecha.
@@ -55,4 +57,9 @@ class OtherPointer:
         return False
 
 
-Pointer = WindowsPointer if sys.platform == "win32" else OtherPointer
+if sys.platform == "win32":
+    Pointer = WindowsPointer
+elif wayland():
+    from .portal import Pointer  # noqa: F401
+else:
+    Pointer = OtherPointer

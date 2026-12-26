@@ -13,6 +13,9 @@ DEFAULTS = {
     "fixed_salt": "", "fixed_secret": "", "recent": [], "quality": "balanced", "gpu": True,
     "agenda_lock": 10,  # minutos sin usarla; 0: no se bloquea sola
     "shots_folder": "",  # vacío: se pregunta en cada captura
+    "wayland_token": "",  # para no volver a pedir permiso en Linux con Wayland
+    "minimize_tray": True, "tray_told": False,  # si ya se ha avisado de que sigue en la bandeja
+    "program": "",  # dónde está Teledesko.exe, para volver a él al quitar el servicio
     "port": 0, "internet_port": 0,  # 0: los habituales
 }
 
@@ -28,7 +31,7 @@ def config_dir() -> Path:
 
 
 def wayland() -> bool:
-    """Wayland no deja capturar la pantalla ni mover el ratón como en X11: la captura saldría negra."""
+    """En Wayland la pantalla y el ratón se piden al escritorio: ver portal.py."""
     return sys.platform.startswith("linux") and (
         os.environ.get("XDG_SESSION_TYPE") == "wayland" or bool(os.environ.get("WAYLAND_DISPLAY")))
 

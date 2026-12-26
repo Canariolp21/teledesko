@@ -26,12 +26,17 @@ ATUALIZAR
 
 O QUE FUNCIONA EM X11 E EM WAYLAND
   Controlar outros computadores a partir do Linux: em ambos.
-  Deixar que outros vejam e controlem este Linux: só numa sessão X11 (Xorg). O Wayland não deixa capturar o ecrã
-  nem mover o rato dessa forma, e o Teledesko avisa em Início.
+  Deixar que outros vejam e controlem este Linux: em ambos.
+  Em X11 não é preciso fazer nada. Em Wayland, o ambiente pede permissão na primeira vez que alguém se liga, ou ao
+  escolher "Dar permissão agora" em Início. Ative também a interação remota nessa janela, ou só poderão ver.
+  É preciso o PipeWire e o portal do ambiente de trabalho, que o GNOME e o KDE já trazem. Só foi testado com o GNOME.
+  Os ambientes sem portal de controlo remoto, como o Sway ou o Hyprland, só podem ser vistos.
   Para saber qual usa:   echo $XDG_SESSION_TYPE
-  - Ubuntu 22.04 e 24.04: ao iniciar sessão, escolha "Ubuntu em Xorg" na roda dentada.
-  - Ubuntu 25.10 e posteriores, com o ambiente habitual (GNOME): já não oferece X11, por isso não é possível.
-  - Linux Mint (Cinnamon) e Xfce costumam usar X11.
+
+ÁREA DE NOTIFICAÇÃO E ARRANQUE AUTOMÁTICO
+  Ao fechar a janela, o Teledesko continua na área de notificação: para o fechar, botão direito no ícone e "Sair".
+  Se o ambiente não a tiver (GNOME sem extensão), fechar a janela fecha o programa.
+  O arranque automático ativa-se nas Definições. Se mover o AppImage para outra pasta, volte a abri-lo uma vez.
 
 FIREWALL
   Se estiver ativa, para entrar a partir da rede local é preciso permitir TCP 21210 e UDP 21211:

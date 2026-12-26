@@ -31,6 +31,9 @@ python -m venv .venv
 | `teledesko/entrada.py`, `teclado_x11.py`, `ficheros.py` | Rato e teclado, ficheiros |
 | `teledesko/puntero.py` | Posição e forma do ponteiro |
 | `teledesko/agenda.py` | Agenda encriptada |
+| `teledesko/portal.py`, `pipewire.py`, `teclas_wayland.py` | Ecrã, rato e teclado em Wayland |
+| `teledesko/servicio/` | Serviço do Windows |
+| `teledesko/inicio.py` | Arranque automático |
 | `teledesko/ui/` | Interface |
 
 ## Pacotes de Linux

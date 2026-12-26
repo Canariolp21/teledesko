@@ -34,6 +34,9 @@ case "${1:-}" in
     --quitar|--uninstall|--remover)
         rm -rf "$app"
         rm -f "$bin/teledesko" "$menu" "$icons/teledesko.svg"
+        # El inicio automático que se activa en Ajustes, si abría esta copia.
+        auto="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/teledesko.desktop"
+        if grep -qF "\"$app/teledesko\"" "$auto" 2>/dev/null; then rm -f "$auto"; fi
         refresh
         echo "$gone ${XDG_CONFIG_HOME:-$HOME/.config}/teledesko"
         exit 0 ;;

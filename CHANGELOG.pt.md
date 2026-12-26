@@ -2,6 +2,29 @@
 
 [English](CHANGELOG.md) · [Español](CHANGELOG.es.md) · **Português**
 
+## 1.1.0
+
+Atualize o Teledesko nos dois computadores: a 1.1.0 não se liga à 1.0.0. As suas definições, o ID e a agenda são mantidos.
+
+### Novidades
+
+- **Área de notificação, no Windows e no Linux.** Ao minimizar ou fechar a janela, o Teledesko continua na área de notificação, pronto para receber ligações. Clique no ícone com o botão direito para **Mostrar janela principal** ou **Sair**. Nas Definições pode escolher que ao minimizar vá para a barra de tarefas.
+- **Arranque automático.** O Teledesko pode abrir na área de notificação ao iniciar sessão.
+- **Serviço do Windows (opcional, desativado por predefinição).** Permite ligar-se com a palavra-passe fixa após um reinício, antes de alguém iniciar sessão, e controlar o ecrã de início de sessão, o de bloqueio e os avisos de administrador. Ao ativá-lo, pede permissão de administrador.
+- **É possível controlar computadores Linux com Wayland.** O ambiente de trabalho pede permissão uma vez e lembra-se da resposta.
+- Com uma palavra-passe fixa, o Teledesko já não pede permissão em cada ligação. Sem ela, pede como antes.
+- Se os ecrãs do computador remoto mudarem durante uma sessão, a sessão adapta-se.
+- Ao abrir o Teledesko duas vezes, é mostrada a janela que já estava aberta.
+- No Linux, a janela para guardar capturas aparece na língua da aplicação.
+
+### Limites conhecidos
+
+- Ainda não passou por uma auditoria de segurança externa.
+- Em Linux só foi testado no Ubuntu com ecrãs virtuais, e em Wayland só com o GNOME. Os ambientes sem portal de controlo remoto, como o Sway ou o Hyprland, só podem ser vistos.
+- Terminar a sessão do Windows corta a ligação: volte a ligar-se para chegar ao ecrã de início de sessão.
+- O serviço é só para Windows. Não é possível enviar Ctrl+Alt+Delete.
+- Ainda não há som nem envio de pastas completas.
+
 ## 1.0.0
 
 Primeira versão pública.

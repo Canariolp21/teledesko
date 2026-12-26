@@ -18,7 +18,7 @@ FINAL = {"err_expired", "err_auth", "err_version", "err_not_found", "err_protoco
 class Client:
     """`events` recibe avisos desde otros hilos: waiting(), ready(info), frame(imagen),
     latency(ms, vía), listing(datos), transfer(id, estado, hechos, total, detalle),
-    reconnecting(sí o no), clipboard(tipo, datos), pointer(datos), closed(código).
+    reconnecting(sí o no), clipboard(tipo, datos), pointer(datos), screens(pantallas), closed(código).
     """
 
     def __init__(self, events):
@@ -132,6 +132,8 @@ class Client:
             else:
                 threading.Thread(target=self._files, daemon=True).start()
                 self.events.ready(self.info)
+        elif kind == "screens":
+            self.events.screens(msg["monitors"])
         elif kind == "pong":
             self.events.latency(int((time.monotonic() - msg["ts"]) * 1000), self.link.route())
         elif kind == "pointer":

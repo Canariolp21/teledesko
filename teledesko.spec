@@ -76,5 +76,14 @@ catch {
     splash = Loading("teledesko/recursos/carga.png", binaries=a.binaries, datas=a.datas, always_on_top=False)
     loading = [splash, splash.binaries]
 
-exe = EXE(PYZ(a.pure), a.scripts, a.binaries, a.datas, *loading, name="Teledesko", console=False, upx=False,
+code = PYZ(a.pure)
+extra = []
+if sys.platform == "win32":
+    # El servicio usa la aplicación ya descomprimida (teledesko/servicio/instalar.py): para eso hace falta
+    # un segundo ejecutable, pequeño, que la abra desde una carpeta. Va dentro del .exe.
+    service = EXE(code, a.scripts, exclude_binaries=True, name="TeledeskoServicio", console=False, upx=False,
+                  icon="teledesko/recursos/icono.ico", version=version)
+    extra = [("servicio/Teledesko.exe", service.name, "DATA")]
+
+exe = EXE(code, a.scripts, a.binaries, a.datas, extra, *loading, name="Teledesko", console=False, upx=False,
           icon="teledesko/recursos/icono.ico", version=version)

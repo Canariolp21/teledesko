@@ -1,33 +1,25 @@
 """Punto de entrada de Teledesko:  python main.py"""
 import logging
-import logging.handlers
+import os
 import sys
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
-from teledesko import APP_NAME, VERSION
-from teledesko.config import Config, config_dir
+from teledesko import APP_NAME, inicio, servicio
+from teledesko.config import Config
 from teledesko.i18n import start_language, tr
-from teledesko.ui.carga import show_loading
+from teledesko.registro import setup_log
+from teledesko.ui.bandeja import OnlyOne
+from teledesko.ui.carga import close_loading, show_loading
+from teledesko.ui.idioma import translate_qt
 from teledesko.ui.tema import app_icon
 
 
-def setup_log():
-    """El .exe no tiene consola: los avisos se guardan en un fichero."""
-    folder = config_dir()
-    folder.mkdir(parents=True, exist_ok=True)
-    handlers = [logging.handlers.RotatingFileHandler(
-        folder / "teledesko.log", maxBytes=500_000, backupCount=1, encoding="utf-8")]
-    if sys.stderr:
-        handlers.append(logging.StreamHandler())
-    logging.basicConfig(level=logging.INFO, handlers=handlers,
-                        format="%(asctime)s %(name)s: %(message)s")
-    sys.excepthook = lambda *exc: logging.getLogger("error").critical("fallo inesperado", exc_info=exc)
-    logging.info("%s %s en %s", APP_NAME, VERSION, sys.platform)
-
-
 def main():
+    if sys.platform == "win32" and sys.argv[1:] and sys.argv[1].startswith(servicio.WATCH):
+        close_loading()
+        return servicio.run(sys.argv[1:])  # no es la ventana, sino una parte del servicio
     setup_log()
     if sys.platform == "win32":
         import ctypes
@@ -40,14 +32,42 @@ def main():
     app.setWindowIcon(app_icon())
     config = Config()
     start_language(config)
-    hide_loading = show_loading(app, tr("loading"))
+    translate_qt(config["language"])
+    hidden = inicio.TRAY_OPTION in sys.argv[1:]
+    only = OnlyOne()
+    if only.other(show=not hidden):
+        close_loading()
+        return 0
+    only.listen()
+    app.setQuitOnLastWindowClosed(False)  # sigue en la bandeja con la ventana cerrada
+    if getattr(sys, "frozen", False) and not inicio.running_installed() and config["program"] != sys.executable:
+        config["program"] = sys.executable
+    inicio.own_program = config["program"]
+    if hidden:
+        close_loading()
+    else:
+        hide_loading = show_loading(app, tr("loading"))
     # Lo que más tarda se carga ya con la ventana de carga a la vista.
     from teledesko.ui.principal import MainWindow
     window = MainWindow(app, config)
-    window.show()
-    window.activateWindow()
-    QTimer.singleShot(100, hide_loading)  # da tiempo a que la ventana se dibuje
-    return app.exec()
+    only.sig_show.connect(window.bring_back)
+    only.sig_quit.connect(window.quit)
+    try:
+        inicio.refresh()
+    except OSError as exc:
+        logging.warning("no se pudo revisar el inicio automático: %s", exc)
+    if hidden:
+        window.tray.when_missing(window.showMinimized)
+    else:
+        window.show()
+        window.activateWindow()
+        QTimer.singleShot(100, hide_loading)  # da tiempo a que la ventana se dibuje
+    code = app.exec()
+    if window.reopen:
+        only.server.close()
+        os.environ["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+        os.startfile(window.reopen)  # también si está marcado para ejecutarse como administrador
+    return code
 
 
 if __name__ == "__main__":

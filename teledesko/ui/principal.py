@@ -1,24 +1,29 @@
 """Ventana principal: Inicio, Agenda, Equipos y Ajustes."""
+import logging
+import os
 import sys
 import threading
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout,
                                QLineEdit, QMainWindow, QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout,
                                QWidget)
 
-from .. import APP_NAME, DIRECT_PORT, DISCOVERY_PORT, VERSION
+from .. import APP_NAME, DIRECT_PORT, DISCOVERY_PORT, VERSION, inicio, servicio
 from ..agenda import Agenda
-from ..anfitrion import ASK_TIMEOUT, Host
+from ..anfitrion import ASK_TIMEOUT, Host, fixed_credentials
 from ..cliente import Client
 from ..config import wayland
 from ..i18n import LANGUAGES, set_language, tr
 from ..red import discover, local_ip, normalize_id
 from .agenda import AgendaPage, pretty, strong
+from .bandeja import Tray
+from .idioma import translate_qt
 from .puente import ClientBridge, HostBridge
 from .tema import C, Switch, app_icon, apply_theme, button, card, label, line, pictures, setting_row
 
+log = logging.getLogger("principal")
 LOCK_TIMES = (2, 5, 10, 30, 60)  # minutos
 
 
@@ -87,6 +92,7 @@ class Banner(QFrame):
 
 class MainWindow(QMainWindow):
     sig_found = Signal(object)
+    sig_admin = Signal(object)
 
     def __init__(self, app, config):
         super().__init__()
@@ -105,6 +111,9 @@ class MainWindow(QMainWindow):
         self.setWindowIcon(app_icon())
         self.setMinimumSize(780, 560)
         self.resize(940, 640)
+        self.quitting = self.done = False
+        self.tray = Tray(self, self.quit)
+        app.commitDataRequest.connect(self._system_closing)
 
         bridge = self.host_bridge = HostBridge()
         bridge.sig_internet.connect(self._on_internet)
@@ -114,9 +123,11 @@ class MainWindow(QMainWindow):
         bridge.sig_clipboard.connect(self._on_clipboard)
         if sys.platform == "win32":  # en los demás sistemas el puntero siempre se ve
             bridge.sig_pointer.connect(self._on_pointer)
+        bridge.sig_service.connect(self._on_service)
         self.sig_found.connect(self._on_found)
-        self.host = Host(self.config, bridge)
-        self.password = self.host.password
+        self.sig_admin.connect(lambda done: done())
+        self.service_note, self.busy, self.reopen = "", False, ""
+        self._make_host()
         self.rebuild()
         if self.address_text:
             self.secret.setFocus()
@@ -232,7 +243,7 @@ class MainWindow(QMainWindow):
         self.id_label = label("", "id")
         self.id_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         id_row.addWidget(self.id_label)
-        id_row.addWidget(button("", "subtle", "copy", lambda: self._copy(self.config["id"]), tr("copy")))
+        id_row.addWidget(button("", "subtle", "copy", lambda: self._copy(self._id()), tr("copy")))
         id_row.addStretch()
         left.addLayout(id_row)
         self.secret_title = label("", "muted")
@@ -260,14 +271,17 @@ class MainWindow(QMainWindow):
         states.addWidget(self.lan_label, 1)
         states.addWidget(self.net_label, 1)
         box.addLayout(states)
-        if wayland():
+        if wayland() and not self.config["wayland_token"]:
             warning = label(tr("wayland"), wrap=True)
             warning.setStyleSheet(f"color: {C['warn']};")
             box.addWidget(warning)
+            allow = button(tr("wayland_allow"), on_click=self._allow_wayland)
+            allow.setEnabled(not self.busy)
+            box.addWidget(allow, 0, Qt.AlignmentFlag.AlignLeft)
         page.addWidget(frame)
 
     def _refresh_home(self):
-        self.id_label.setText(pretty_id(self.config["id"]))
+        self.id_label.setText(pretty_id(self._id()))
         self.secret_title.setText(tr("one_time" if self.password else "fixed_active"))
         self.secret_label.setText(self.password or "••••••••")
         self.secret_copy.setVisible(bool(self.password))
@@ -279,7 +293,7 @@ class MainWindow(QMainWindow):
             self.lan_label.setText(tr("lan_on", ip=ip) if self.lan_ok else tr("lan_off", port=port))
             self.lan_label.setToolTip("" if self.lan_ok else tr("lan_off_hint"))
             self.lan_label.setStyleSheet(f"color: {C['ok' if self.lan_ok else 'danger']};")
-        color = {"on": "ok", "error": "danger"}.get(self.net_state, "muted")
+        color = {"on": "ok", "error": "danger", "service": "danger"}.get(self.net_state, "muted")
         text, tip = tr("net_" + self.net_state), ""
         if self.net_ip:
             # Una IPv6 no cabe en la misma línea.
@@ -318,6 +332,31 @@ class MainWindow(QMainWindow):
 
     def _renew(self):
         self.host.refresh_password()
+
+    def _allow_wayland(self):
+        """Pide el permiso con la persona delante, para no depender de ella cuando alguien se conecte."""
+        if self.busy or self.host.session:
+            return
+        self.busy = True
+
+        def done(control):
+            self.busy = False
+            self.rebuild()
+            self.tell(tr("wayland_denied" if control is None else "wayland_ok" if control else "wayland_view"),
+                      not control)
+
+        def work():
+            from ..portal import close_desktop, open_desktop
+            try:
+                control = open_desktop(self.config).control
+                close_desktop()
+            except Exception as exc:
+                log.warning("sin permiso para compartir la pantalla: %s", exc)
+                control = None
+            self.sig_admin.emit(lambda: done(control))
+
+        threading.Thread(target=work, daemon=True).start()
+        QTimer.singleShot(0, self.rebuild)
 
     # --- conexión saliente ---
     def connect_or_cancel(self):
@@ -471,23 +510,42 @@ class MainWindow(QMainWindow):
             self.config["theme"], self._set_theme)))
 
         box = section("set_access")
-        for key, name in (("ask", "set_ask"), ("allow_control", "set_control"), ("allow_files", "set_files"),
+        active = self.service or bool(self.config["fixed_secret"])
+        toggle = Switch(self.config["ask"] and not active, lambda on: self.config.__setitem__("ask", on), tr("set_ask"))
+        toggle.setEnabled(not active)
+        box.addWidget(setting_row(tr("set_ask"), tr("set_ask_fixed" if active else "set_ask_hint"), toggle))
+        box.addWidget(line())
+        for key, name in (("allow_control", "set_control"), ("allow_files", "set_files"),
                           ("clipboard", "set_clip")):
-            toggle = Switch(self.config[key], lambda on, k=key: self.config.__setitem__(k, on), tr(name))
+            toggle = Switch(self._option(key), lambda on, k=key: self._set_access({k: on}), tr(name))
             box.addWidget(setting_row(tr(name), tr(name + "_hint"), toggle))
             box.addWidget(line())
         fixed = QLineEdit()
         fixed.setEchoMode(QLineEdit.EchoMode.Password)
         fixed.setAccessibleName(tr("set_fixed"))
         fixed.setFixedWidth(170)
-        active = bool(self.config["fixed_secret"])
         save = button(tr("save"), on_click=lambda: self._set_fixed(fixed.text().strip()))
         save.setEnabled(False)
         fixed.textChanged.connect(lambda text: save.setEnabled(strong(text.strip())))
         controls = [fixed, save]
-        if active:
+        if active and not self.service:  # el servicio no puede quedarse sin contraseña
             controls.append(button(tr("remove"), "danger", on_click=lambda: self._set_fixed("")))
         box.addWidget(setting_row(tr("set_fixed"), tr("set_fixed_on" if active else "set_fixed_hint"), *controls))
+        if sys.platform == "win32":
+            self._service_section(section("set_service"))
+
+        box = section("set_start")
+        toggle = Switch(inicio.enabled(), self._set_autostart, tr("set_auto"))
+        box.addWidget(setting_row(tr("set_auto"), tr("set_auto_hint"), toggle))
+        box.addWidget(line())
+        if inicio.enabled() and inicio.blocked():
+            box.addWidget(setting_row(tr("auto_admin"), tr("auto_admin_hint"),
+                                      button(tr("auto_admin_fix"), on_click=self._unblock_autostart)))
+            box.addWidget(line())
+        toggle = Switch(self.config["minimize_tray"], lambda on: self.config.__setitem__("minimize_tray", on),
+                        tr("set_tray"))
+        hint = "set_tray_hint" if self.tray.available() else "set_tray_none"
+        box.addWidget(setting_row(tr("set_tray"), tr(hint), toggle))
 
         box = section("nav_agenda")
         times = [(n, tr("minutes", n=n)) for n in LOCK_TIMES] + [(0, tr("never"))]
@@ -504,17 +562,19 @@ class MainWindow(QMainWindow):
         box.addWidget(setting_row(tr("set_shots_folder"), shown or tr("set_shots_hint"), *controls))
 
         box = section("set_internet")
-        toggle = Switch(self.config["internet"], self._set_internet, tr("set_net"))
+        toggle = Switch(self._option("internet"), self._set_internet, tr("set_net"))
         box.addWidget(setting_row(tr("set_net"), tr("set_net_hint"), toggle))
 
         box = section("set_ports")
-        box.addWidget(self._port_row("port", "set_port_lan", str(DIRECT_PORT), self.host.restart_lan))
+        box.addWidget(self._port_row("port", "set_port_lan", str(DIRECT_PORT),
+                                     lambda: self.host.restart_lan()))
         box.addWidget(line())
-        box.addWidget(self._port_row("internet_port", "set_port_net", tr("automatic"), self.host.restart_internet))
+        box.addWidget(self._port_row("internet_port", "set_port_net", tr("automatic"),
+                                     lambda: self.host.restart_internet()))
 
     def _port_row(self, key, name, default, apply):
         """Campo para un puerto; vacío es el valor habitual."""
-        current = str(self.config[key] or "")
+        current = str(self._option(key) or "")
         field = QLineEdit(current)
         field.setPlaceholderText(default)
         field.setAccessibleName(tr(name))
@@ -523,8 +583,7 @@ class MainWindow(QMainWindow):
         value = lambda: field.text().strip()
 
         def store():
-            self.config[key] = int(value() or 0)
-            apply()
+            self._set_access({key: int(value() or 0)}, apply)
             QTimer.singleShot(0, self.rebuild)
 
         save = button(tr("save"), on_click=store)
@@ -536,6 +595,8 @@ class MainWindow(QMainWindow):
     def _set_language(self, code):
         self.config["language"] = code
         set_language(code)
+        translate_qt(code)
+        self.tray.set_texts()
         self.tell("")
         QTimer.singleShot(0, self.rebuild)
 
@@ -544,7 +605,25 @@ class MainWindow(QMainWindow):
         self._scheme_changed()
 
     def _set_fixed(self, password):
-        self.host.set_fixed_password(password)
+        if self.service:
+            self._set_access(fixed_credentials(password))
+        else:
+            self.host.set_fixed_password(password)
+            QTimer.singleShot(0, self.rebuild)
+
+    def _set_autostart(self, on):
+        try:
+            inicio.set_enabled(on)
+        except OSError as exc:
+            log.warning("no se pudo cambiar el inicio automático: %s", exc)
+        QTimer.singleShot(0, self.rebuild)  # el interruptor dice la verdad, y si hay algo que lo impide
+
+    def _unblock_autostart(self):
+        try:
+            inicio.unblock()
+        except OSError as exc:
+            log.warning("no se pudo quitar la marca de administrador: %s", exc)
+            self.tell(tr("auto_admin_failed"), True)
         QTimer.singleShot(0, self.rebuild)
 
     def _set_lock(self, minutes):
@@ -562,8 +641,114 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(0, self.rebuild)
 
     def _set_internet(self, on):
-        self.config["internet"] = on
-        self.host.restart_internet()
+        self._set_access({"internet": on}, lambda: self.host.restart_internet())
+
+    # --- quién acepta las conexiones: esta ventana o el servicio de Windows ---
+    def _make_host(self):
+        self.service = servicio.installed()
+        if self.service:
+            from ..servicio.enlace import ServiceHost
+            self.host, self.net_state = ServiceHost(self.config, self.host_bridge), "connecting"
+        else:
+            self.host = Host(self.config, self.host_bridge)
+        self.password = self.host.password
+
+    def _id(self):
+        return self.service and self.host.id or self.config["id"]
+
+    def _option(self, key):
+        """Un ajuste de acceso; con el servicio activo mandan los suyos."""
+        return self.host.settings.get(key, self.config[key]) if self.service else self.config[key]
+
+    def _set_access(self, values, apply=lambda: None):
+        def store():
+            # La contraseña del servicio no se queda aquí: ver _forget_fixed().
+            self.config.data.update({k: v for k, v in values.items()
+                                     if not (self.service and k in servicio.SECRET_KEYS)})
+            self.config.save()
+
+        if not self.service:
+            store()
+            return apply()
+        from ..servicio import instalar
+        self._as_admin(lambda: instalar.change(values), lambda done: done and store())
+
+    def _as_admin(self, work, finish):
+        """Hace `work` en otro hilo, porque Windows pregunta a la persona, y luego llama a finish(resultado)."""
+        if self.busy:
+            return
+        self.busy, self.service_note = True, ""
+
+        def done(result):
+            self.busy = False
+            self.service_note = "" if result else tr("service_denied" if result is None else "service_failed")
+            finish(result)
+            self.rebuild()
+
+        def run():
+            try:
+                result = work()
+            except Exception:
+                log.exception("no se pudo cambiar el servicio")
+                result = False
+            self.sig_admin.emit(lambda: done(result))
+
+        threading.Thread(target=run, daemon=True).start()
+        QTimer.singleShot(0, self.rebuild)
+
+    def _service_section(self, box):
+        ready = self.service or servicio.can_install() and bool(self.config["fixed_secret"])
+        hint = ("service_on" if self.service else "service_hint" if ready else
+                "service_password" if servicio.can_install() else "service_exe")
+        toggle = Switch(self.service, self._set_service, tr("service"))
+        toggle.setEnabled(ready and not self.busy)
+        box.addWidget(setting_row(tr("service"), tr(hint), toggle))
+        if self.service and self.host.version not in ("", VERSION) and servicio.can_install():
+            update = button(tr("update"), on_click=lambda: self._set_service(True))
+            update.setEnabled(not self.busy)
+            box.addWidget(line())
+            box.addWidget(setting_row(tr("service_old", version=self.host.version), tr("service_old_hint"), update))
+        if self.service_note or self.busy:
+            note = label(self.service_note or tr("service_wait"), wrap=True)
+            note.setStyleSheet(f"color: {C['muted' if self.busy else 'danger']};")
+            box.addWidget(note)
+
+    def _set_service(self, on):
+        from ..servicio import instalar
+        update = on and self.service
+        if update:  # conserva lo que ya tenía
+            self.config.data.update(self.host.settings)
+            self.config.save()
+        self.host.stop()  # el puerto y el ID son los mismos: solo puede atender uno
+
+        def finish(result):
+            if result:
+                self.tell("")
+                if on:
+                    self._forget_fixed()
+                try:
+                    inicio.refresh()
+                except OSError as exc:
+                    log.warning("no se pudo revisar el inicio automático: %s", exc)
+                own = self.config["program"]
+                if not on and inicio.running_installed() and os.path.isfile(own):
+                    self.reopen = own  # esta copia se acaba de borrar
+                    return self.quit()
+            self._make_host()
+            self.host.start()
+
+        self._as_admin((lambda: instalar.activate(self.config, update)) if on else instalar.remove, finish)
+
+    def _forget_fixed(self):
+        """Con lo que se guarda de la contraseña fija se puede entrar, y estos ajustes los lee cualquier programa
+        de la persona: a través del servicio, llegaría a los avisos de administrador. Solo la guarda el servicio."""
+        self.config.data.update({**dict.fromkeys(servicio.SECRET_KEYS, ""), "ask": True})
+        self.config.save()
+
+    def _on_service(self, version):
+        if version != VERSION:
+            self.tell(tr("service_old", version=version) + " " + tr("service_old_hint"), True)
+        QTimer.singleShot(0, self.rebuild)
 
     # --- avisos del anfitrión ---
     def _on_password(self, password):
@@ -579,11 +764,12 @@ class MainWindow(QMainWindow):
         self._refresh_home()
 
     def _on_ask(self, name, origin, answer):
-        dialog = AskDialog(self if self.isVisible() else None, name, origin, self.config["allow_control"])
+        here = self.isVisible() and not self.isMinimized()
+        dialog = AskDialog(self if here else None, name, origin, self._option("allow_control"))
         dialog.finished.connect(lambda result: answer(result == QDialog.DialogCode.Accepted))
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.ask_dialog = dialog
-        dialog.open() if self.isVisible() else dialog.show()
+        dialog.open() if here else dialog.show()
         dialog.raise_()
         dialog.activateWindow()
 
@@ -612,15 +798,50 @@ class MainWindow(QMainWindow):
             self.banner.close()
             self.banner.deleteLater()
             self.banner = None
+        if name is None and wayland():
+            QTimer.singleShot(0, self.rebuild)  # si ya se ha dado el permiso, sobra el aviso
         if name is not None:
             self.banner = Banner(name, self.host.disconnect)
             self.banner.show()
             from .portapapeles import ClipboardLink
-            self.clip = ClipboardLink(self.host.send_clipboard, lambda: self.config["clipboard"], self)
+            self.clip = ClipboardLink(self.host.send_clipboard, lambda: self._option("clipboard"), self)
+
+    # --- bandeja del sistema ---
+    def _to_tray(self):
+        self.hide()
+        if not self.config["tray_told"]:
+            self.config["tray_told"] = True
+            self.tray.showMessage(APP_NAME, tr("tray_told"), self.windowIcon())
+
+    def bring_back(self):
+        self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if (event.type() == QEvent.Type.WindowStateChange and self.isMinimized() and self.isVisible()
+                and self.config["minimize_tray"] and self.tray.available()):
+            QTimer.singleShot(0, self, self._to_tray)
 
     def closeEvent(self, event):
+        if not self.quitting and self.tray.available():
+            event.ignore()
+            self._to_tray()
+            return
+        super().closeEvent(event)
+        self.quit()
+
+    def _system_closing(self, _):
+        self.quitting = True  # al apagar o cerrar sesión, la ventana se cierra de verdad
+
+    def quit(self):
+        if self.done:
+            return
+        self.quitting = self.done = True
         for window in list(self.sessions):
             window.close()
         self.host.disconnect()
-        super().closeEvent(event)
+        self.tray.hide()
         self.app.quit()

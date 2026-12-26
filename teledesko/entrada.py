@@ -2,21 +2,25 @@
 import sys
 from collections import deque
 
-from pynput.keyboard import Key, KeyCode
-from pynput.mouse import Button, Controller as Mouse
+from .config import wayland
 
-if sys.platform.startswith("linux"):
-    from .teclado_x11 import Keyboard
+if wayland():  # pynput no funciona ahí
+    from .portal import BUTTON_CODES as BUTTONS, KEY_CODES as KEYS, Keyboard, Mouse, keysym as char_key
 else:
-    from pynput.keyboard import Controller as Keyboard
+    from pynput.keyboard import Key, KeyCode
+    from pynput.mouse import Button, Controller as Mouse
 
-BUTTONS = {"left": Button.left, "right": Button.right, "middle": Button.middle}
-MODIFIERS = {"ctrl": Key.ctrl, "shift": Key.shift, "alt": Key.alt, "cmd": Key.cmd}
-SPECIAL = {name: getattr(Key, name) for name in (
-    "enter esc tab backspace delete insert home end page_up page_down left right up down "
-    "space menu print_screen pause caps_lock num_lock scroll_lock "
-    "f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12").split() if hasattr(Key, name)}
-KEYS = {**SPECIAL, **MODIFIERS}
+    if sys.platform.startswith("linux"):
+        from .teclado_x11 import Keyboard
+    else:
+        from pynput.keyboard import Controller as Keyboard
+
+    BUTTONS = {"left": Button.left, "right": Button.right, "middle": Button.middle}
+    KEYS = {name: getattr(Key, name) for name in (
+        "enter esc tab backspace delete insert home end page_up page_down left right up down "
+        "space menu print_screen pause caps_lock num_lock scroll_lock "
+        "f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 ctrl shift alt cmd").split() if hasattr(Key, name)}
+    char_key = KeyCode.from_char
 
 
 def absolute(value, start, size):
@@ -37,8 +41,9 @@ def send_move(x, y):
 
 
 class InputInjector:
-    def __init__(self):
+    def __init__(self, type_text=None):
         self.mouse, self.keyboard = Mouse(), Keyboard()
+        self.type_text = type_text
         self.keys_down, self.buttons_down = {}, set()
         self._placed = deque(maxlen=16)  # últimas posiciones pedidas desde el otro equipo
 
@@ -92,7 +97,7 @@ class InputInjector:
             return KEYS[name]
         if len(name) != 1:
             raise ValueError("tecla desconocida")
-        return KeyCode.from_char(name)
+        return char_key(name)
 
     def _key(self, name, down):
         key = self._resolve(name)
@@ -112,7 +117,10 @@ class InputInjector:
         if shift:
             self.keyboard.release(shift)
         try:
-            self.keyboard.type(text)
+            if self.type_text:
+                self.type_text(text, self.keyboard.type)
+            else:
+                self.keyboard.type(text)
         finally:
             if shift:
                 self.keyboard.press(shift)

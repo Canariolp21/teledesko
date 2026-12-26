@@ -548,7 +548,7 @@ def test_cambiar_puertos(monkeypatch, tmp_path):
 
 
 def test_wayland(setup, monkeypatch):
-    """En Wayland se avisa en lugar de enviar una pantalla negra."""
+    """En Wayland, sin permiso no se envía una pantalla negra: se avisa."""
     from teledesko.config import wayland
     monkeypatch.setattr("sys.platform", "linux")
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
@@ -585,3 +585,16 @@ def test_teclado_x11():
             got.append(symbol)
     letters = [s for s in got if s != 0xFFE1 and s != 0xFE03]
     assert letters[:4] == [ord("a"), ord("B"), ord("1"), ord("ñ")] and len(letters) == 5
+
+
+def test_textos_de_qt():
+    """Los diálogos de Qt salen en el idioma elegido, también al cambiarlo."""
+    from PySide6.QtWidgets import QApplication
+    from teledesko.ui.idioma import translate_qt
+    app = QApplication.instance() or QApplication([])
+    for code, save, name in (("es", "Guardar", "&Nombre de archivo:"), ("pt", "Guardar", "&Nome do ficheiro:"),
+                             ("en", "Save", "File &name:")):
+        translate_qt(code)
+        assert app.translate("QPlatformTheme", "Save") == save
+        assert app.translate("QFileDialog", "File &name:") == name
+        assert app.translate("QFileDialog", "sin traducir") == "sin traducir"

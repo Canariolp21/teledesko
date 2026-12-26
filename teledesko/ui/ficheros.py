@@ -1,13 +1,15 @@
 """Ventana de transferencia: este equipo a la izquierda, el remoto a la derecha."""
 from pathlib import Path
 
-from PySide6.QtCore import QLocale, Qt
+from PySide6.QtCore import QLocale, Qt, QTimer
 from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QLineEdit, QProgressBar,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from ..ficheros import list_dir
 from ..i18n import tr
 from .tema import button, icon, label
+
+RETRY_MS = 3000
 
 
 class Pane(QWidget):
@@ -51,7 +53,8 @@ class Pane(QWidget):
         failed = "error" in listing
         self.error.setVisible(failed)
         if failed:
-            self.error.setText(tr("tr_error", detail=tr(listing["error"])))
+            nobody = listing["error"] == "err_no_user"
+            self.error.setText(tr("files_no_user") if nobody else tr("tr_error", detail=tr(listing["error"])))
             return
         self.folder, self.parent_path = listing["path"], listing["parent"]
         self.path.setText(self.folder)
@@ -109,14 +112,33 @@ class FilesWindow(QWidget):
         root.addWidget(label(tr("files_hint"), "muted"))
         root.addLayout(panes, 1)
         root.addWidget(self.transfers)
-        for pane, control in ((self.local, self.send_button), (self.remote, self.receive_button)):
-            control.setEnabled(False)
-            pane.tree.itemSelectionChanged.connect(
-                lambda p=pane, c=control: c.setEnabled(bool(p.selected())))
-        bridge.sig_listing.connect(self.remote.fill)
+        for pane in (self.local, self.remote):
+            pane.tree.itemSelectionChanged.connect(self._selection_changed)
+        self._selection_changed()
+        self.retry = QTimer(self, singleShot=True, interval=RETRY_MS)
+        self.retry.timeout.connect(lambda: self.isVisible() and self.remote.load(self.remote.folder))
+        bridge.sig_listing.connect(self._remote_listing)
         bridge.sig_transfer.connect(self._progress)
         self._load_local("")
         self.remote.load("")
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self.remote.folder:
+            self.retry.start()
+
+    def _selection_changed(self):
+        ready = bool(self.local.folder and self.remote.folder)
+        self.send_button.setEnabled(ready and bool(self.local.selected()))
+        self.receive_button.setEnabled(ready and bool(self.remote.selected()))
+
+    def _remote_listing(self, listing):
+        self.remote.fill(listing)
+        self._selection_changed()
+        if listing.get("error") == "err_no_user":
+            self.retry.start()  # en cuanto alguien inicie sesión, aparecen sus ficheros
+        else:
+            self.retry.stop()
 
     def _load_local(self, path):
         try:

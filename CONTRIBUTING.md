@@ -31,6 +31,9 @@ python -m venv .venv
 | `teledesko/entrada.py`, `teclado_x11.py`, `ficheros.py` | Mouse and keyboard, files |
 | `teledesko/puntero.py` | Position and shape of the mouse pointer |
 | `teledesko/agenda.py` | Encrypted address book |
+| `teledesko/portal.py`, `pipewire.py`, `teclas_wayland.py` | Screen, mouse and keyboard on Wayland |
+| `teledesko/servicio/` | Windows service |
+| `teledesko/inicio.py` | Automatic start |
 | `teledesko/ui/` | Interface |
 
 ## Linux packages

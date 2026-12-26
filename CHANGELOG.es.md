@@ -2,6 +2,29 @@
 
 [English](CHANGELOG.md) · **Español** · [Português](CHANGELOG.pt.md)
 
+## 1.1.0
+
+Actualiza Teledesko en los dos equipos: la 1.1.0 no se conecta con la 1.0.0. Se conservan tus ajustes, tu ID y la agenda.
+
+### Novedades
+
+- **Bandeja del sistema, en Windows y Linux.** Al minimizar o cerrar la ventana, Teledesko sigue en la bandeja, listo para recibir conexiones. Pulsa su icono con el botón derecho para **Mostrar ventana principal** o **Salir**. En Ajustes puedes elegir que al minimizar vaya a la barra de tareas.
+- **Inicio automático.** Teledesko puede abrirse en la bandeja al iniciar sesión.
+- **Servicio de Windows (opcional, desactivado por defecto).** Permite conectarse con la contraseña fija tras un reinicio, antes de que nadie inicie sesión, y controlar la pantalla de inicio de sesión, la de bloqueo y los avisos de administrador. Al activarlo pide permiso de administrador.
+- **Se pueden controlar equipos Linux con Wayland.** El escritorio pide permiso una vez y recuerda la respuesta.
+- Con una contraseña fija, Teledesko ya no pide permiso en cada conexión. Sin ella, lo pide como antes.
+- Si cambian las pantallas del equipo remoto durante una sesión, la sesión se adapta.
+- Al abrir Teledesko dos veces, se muestra la ventana que ya estaba abierta.
+- En Linux, el diálogo para guardar capturas sale en el idioma de la aplicación.
+
+### Límites conocidos
+
+- Aún no ha pasado una auditoría de seguridad externa.
+- En Linux solo se ha probado en Ubuntu con pantallas virtuales, y en Wayland solo con GNOME. Los escritorios sin portal de control remoto, como Sway o Hyprland, solo se pueden ver.
+- Cerrar la sesión de Windows corta la conexión: vuelve a conectarte para llegar a la pantalla de inicio de sesión.
+- El servicio es solo para Windows. No se puede enviar Ctrl+Alt+Supr.
+- Aún no hay sonido ni envío de carpetas completas.
+
 ## 1.0.0
 
 Primera versión pública.

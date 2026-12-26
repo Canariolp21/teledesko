@@ -32,6 +32,12 @@ class Loading(QSplashScreen):
         pass  # no se cierra al pulsarla: dura lo que tarda en cargar
 
 
+def close_loading():
+    """Quita la ventana de carga del .exe cuando no se va a abrir ninguna ventana."""
+    if native and native.is_alive():
+        native.close()
+
+
 def show_loading(app, text):
     """Muestra la ventana de carga y devuelve la función que la quita."""
     if native and native.is_alive():

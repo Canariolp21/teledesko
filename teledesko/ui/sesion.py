@@ -248,6 +248,7 @@ class SessionWindow(QWidget):
         self.clip = ClipboardLink(client.send_clipboard, self._clip_allowed, self)
         bridge.sig_clipboard.connect(self.clip.apply)
         bridge.sig_pointer.connect(self.canvas.remote_pointer)
+        bridge.sig_screens.connect(self._screens_changed)
         self.bridge = bridge
         self._stats = QTimer(self, interval=1000)
         self._stats.timeout.connect(self._show_stats)
@@ -291,12 +292,10 @@ class SessionWindow(QWidget):
         for widget in (self.shot_button, files, keys):
             bar.addWidget(widget)
         bar.addSpacing(8)
-        if len(self.info["monitors"]) > 1:
-            screens = QComboBox()
-            for n in range(len(self.info["monitors"])):
-                screens.addItem(tr("monitor", n=n + 1))
-            screens.currentIndexChanged.connect(self._set_monitor)
-            bar.addWidget(screens)
+        self.screens = QComboBox(self)
+        self._fill_screens()
+        self.screens.currentIndexChanged.connect(self._set_monitor)
+        bar.addWidget(self.screens)
         quality = QComboBox()
         for name in ("fast", "balanced", "sharp"):
             quality.addItem(tr("q_" + name), name)
@@ -434,6 +433,22 @@ class SessionWindow(QWidget):
         self.files.show()
         self.files.raise_()
         self.files.activateWindow()
+
+    def _fill_screens(self):
+        count = len(self.info["monitors"])
+        self.monitor = max(0, min(self.monitor, count - 1))
+        self.screens.blockSignals(True)
+        self.screens.clear()
+        self.screens.addItems([tr("monitor", n=n + 1) for n in range(count)])
+        self.screens.setCurrentIndex(self.monitor)
+        self.screens.setVisible(count > 1)
+        self.screens.blockSignals(False)
+
+    def _screens_changed(self, monitors):
+        """El otro equipo ha cambiado de pantallas o de resolución, por ejemplo al iniciar sesión."""
+        if monitors:
+            self.info["monitors"] = monitors
+            self._fill_screens()
 
     def _set_monitor(self, index):
         self.monitor = index

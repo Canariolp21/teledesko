@@ -35,6 +35,7 @@ The Teledesko packages include the following software. Each project keeps its ow
 | Project | License | Source code |
 |---|---|---|
 | python-xlib | LGPL-2.1-or-later | https://github.com/python-xlib/python-xlib |
+| jeepney | MIT | https://gitlab.com/takluyver/jeepney |
 | evdev | BSD-3-Clause | https://github.com/gvalkov/python-evdev |
 | X.Org and XCB libraries, libxkbcommon | MIT / X11 | https://gitlab.freedesktop.org/xorg |
 | D-Bus | AFL-2.1 / GPL-2.0-or-later | https://gitlab.freedesktop.org/dbus/dbus |

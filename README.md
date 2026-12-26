@@ -14,8 +14,8 @@
 ![A Teledesko session](docs/images/session-en.png)
 
 > [!WARNING]
-> This is the first public version (1.0). It has not had an external security audit. On Linux it has only been tested on Ubuntu
-> with virtual screens, not on everyday desktops. Read [Security](#security) and [Known limits](#known-limits) before you rely on it.
+> Teledesko has not had an external security audit. On Linux it has only been tested on Ubuntu with virtual screens, not on
+> everyday desktops. The Windows service in 1.1 is new. Read [Security](#security) and [Known limits](#known-limits) before you rely on it.
 
 ## What it does
 
@@ -28,6 +28,8 @@
 - **Take screenshots** of the remote computer without quality loss, saved to a folder you choose.
 - **Smooth on poor networks.** H.264 video at up to 60 fps that adapts to the connection.
 - **Reconnects by itself** if the connection drops for less than about a minute.
+- **Stays in the system tray** and can open when you sign in.
+- **Unattended access on Windows**, even after a restart with nobody signed in, with an optional service.
 - **End-to-end encryption**, and the other person has to accept each connection by default.
 - Interface in **English, Spanish and Portuguese**, with light and dark themes.
 
@@ -62,10 +64,9 @@ You need a 64-bit (x86_64) system: Ubuntu 22.04, Linux Mint 21, Debian 12, Fedor
 You can check the download with `SHA256SUMS-linux.txt`.
 
 > [!IMPORTANT]
-> Letting others see and control a Linux computer only works in an **X11 (Xorg)** session. In a **Wayland** session you can
-> still control other computers, and Teledesko shows a notice on its home screen. `echo $XDG_SESSION_TYPE` tells you which
-> one you use. On Ubuntu 22.04 and 24.04, choose **Ubuntu on Xorg** from the gear menu when you log in. Ubuntu 25.10 and later
-> no longer offer it with their usual desktop.
+> On a **Wayland** desktop, the system asks for permission the first time someone connects, or when you choose **Allow now** on
+> the home screen. Also turn on the remote interaction option in that window, or they will only be able to view. It then
+> remembers your answer. Desktops with no remote control portal, such as Sway or Hyprland, can only be viewed.
 
 ### From source
 
@@ -100,6 +101,24 @@ On Windows, a circle follows the pointer on the remote computer while you move i
 
 ![On-screen keyboard](docs/images/keyboard-en.png)
 
+### Tray and automatic start
+
+Minimizing or closing the window sends Teledesko to the system tray, where it keeps accepting connections. Right-click its
+icon to show the window or exit. In **Settings > Startup and system tray** you can make it open when you sign in, or keep it in the
+taskbar when minimized. On Linux desktops without a tray, closing the window exits the program.
+
+### Access when nobody is there (Windows)
+
+The **Windows service** lets you connect after a restart, before anyone signs in, and control the sign-in screen, the lock screen and
+administrator prompts. It is off by default. To turn it on:
+
+1. In **Settings**, set a **fixed password**.
+2. Turn on **Windows service** and give administrator permission.
+
+With a fixed password, Teledesko doesn't ask for permission on each connection, whether or not someone is there. If someone is
+signed in, it shows them who is connected. You can remove the service with the same switch; its fixed password is deleted with it.
+After updating `Teledesko.exe`, choose **Update** in Settings to update the service too.
+
 ### Address book
 
 ![Address book](docs/images/address-book-en.png)
@@ -122,6 +141,9 @@ For everything else, read the [user manual](docs/manual/teledesko-manual-en.pdf)
   without use; you can change that time or turn it off in Settings.
 - The clipboard is shared only during a session, only with what you copy while it is open, and never when the session is
   view-only. Content that password managers mark as private is skipped. You can turn it off in Settings.
+- The Windows service runs with full system privileges. That is why it needs a fixed password, runs only from a copy in Program
+  Files, and changing who can access asks for administrator permission. File transfers use the permissions of the person who is signed
+  in, and are refused if nobody is.
 - Only the person who connects can start a file transfer, in either direction. If you allow it, whoever connects can reach every file your user can open.
 
 > [!CAUTION]
@@ -150,11 +172,13 @@ Computers find each other on the local network through UDP 21211, which cannot b
 
 ## Known limits
 
-- On Windows it cannot show or control administrator prompts (UAC), the lock screen or windows opened as administrator.
+- Without the Windows service, it cannot show or control administrator prompts (UAC), the lock screen or windows opened as administrator.
 - Ctrl+Alt+Del cannot be sent.
 - The clipboard carries plain text and images up to 12 MB, not files or formatted text.
-- No sound, whole-folder transfer or unattended Windows service yet.
-- On Linux, the screen can only be shared in X11 sessions, not Wayland. macOS is untested.
+- Signing out of Windows ends the session: connect again to reach the sign-in screen.
+- No sound or whole-folder transfer yet, and no service for unattended access on Linux.
+- When controlling a Wayland desktop, you can only type characters found on its keyboard layout, and the clipboard is shared only while Teledesko is the active window there.
+- macOS is untested.
 
 ## Contribute
 

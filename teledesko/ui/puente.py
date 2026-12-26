@@ -10,6 +10,7 @@ class HostBridge(QObject):
     sig_session = Signal(object)
     sig_clipboard = Signal(str, object)
     sig_pointer = Signal(object)
+    sig_service = Signal(str)
 
     def password(self, value): self.sig_password.emit(value)
     def internet(self, state, ip): self.sig_internet.emit(state, ip)
@@ -18,6 +19,7 @@ class HostBridge(QObject):
     def session(self, name): self.sig_session.emit(name)
     def pointer(self, *place): self.sig_pointer.emit(place)
     def clipboard(self, kind, data): self.sig_clipboard.emit(kind, data)
+    def service(self, version): self.sig_service.emit(version)
 
 
 class ClientBridge(QObject):
@@ -31,6 +33,7 @@ class ClientBridge(QObject):
     sig_closed = Signal(str)
     sig_clipboard = Signal(str, object)
     sig_pointer = Signal(object)
+    sig_screens = Signal(object)
 
     def waiting(self): self.sig_waiting.emit()
     def ready(self, info): self.sig_ready.emit(info)
@@ -38,6 +41,7 @@ class ClientBridge(QObject):
     def listing(self, data): self.sig_listing.emit(data)
     def closed(self, code): self.sig_closed.emit(code)
     def pointer(self, data): self.sig_pointer.emit(data)
+    def screens(self, monitors): self.sig_screens.emit(monitors)
     def clipboard(self, kind, data): self.sig_clipboard.emit(kind, data)
 
     def transfer(self, tid, state, done, total, detail):

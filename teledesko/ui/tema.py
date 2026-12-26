@@ -264,6 +264,7 @@ class Switch(QAbstractButton):
     def paintEvent(self, _):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setOpacity(1 if self.isEnabled() else 0.4)
         track = QRectF(2, 2, 40, 20)
         if self.isChecked():
             painter.setBrush(QColor(C["accent"]))
