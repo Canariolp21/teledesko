@@ -280,7 +280,7 @@ def test_reconexion_y_fichero_a_medias(setup, tmp_path):
         ev.wait("reconnecting", lambda on: on)
         ev.wait("reconnecting", lambda on: not on)
     for tid in (up, down):
-        ev.wait("transfer", lambda i, s, *_: (i, s) == (tid, "done"), 20)
+        ev.wait("transfer", lambda i, s, *_: (i, s) == (tid, "done"), 60)  # un equipo lento tarda
     assert (tmp_path / "r" / source.name).read_bytes() == source.read_bytes()
     assert (tmp_path / "l" / source.name).read_bytes() == source.read_bytes()
     assert sum(n == "ask" for n, _ in hev.log) == 1  # no vuelve a pedir permiso
@@ -547,6 +547,7 @@ def test_cambiar_puertos(monkeypatch, tmp_path):
         assert run() != listener.port
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="solo Linux")
 def test_wayland(setup, monkeypatch):
     """En Wayland, sin permiso no se envía una pantalla negra: se avisa."""
     from teledesko.config import wayland

@@ -338,9 +338,12 @@ def test_cambio_de_escritorio(setup, monkeypatch):  # noqa: F811
 
 
 @windows
-def test_tuberia_del_servicio():
+def test_tuberia_del_servicio(monkeypatch):
     from teledesko.servicio import enlace, win32
     session, received = win32.current_session(), []
+    # Aquí la abre la prueba, no el sistema, y en GitHub nadie ha iniciado sesión en la pantalla.
+    monkeypatch.setattr(enlace, "PERMISSIONS", "D:P(A;;FA;;;WD)")
+    monkeypatch.setattr(win32, "owned_by_system", lambda _handle: True)
 
     def serve():
         pipe = enlace.accept(session)
