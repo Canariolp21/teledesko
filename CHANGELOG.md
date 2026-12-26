@@ -10,11 +10,11 @@ First public version.
 
 - View and control another computer over the local network or the internet, with a 9-digit ID, no account and no server to set up.
 - End-to-end encryption (SPAKE2, ML-KEM-768 and AES-256-GCM). The other person accepts each connection by default.
-- File transfer in both directions. Interrupted transfers resume on their own.
+- File transfer in both directions, started only by the person who connects. Interrupted transfers resume on their own.
 - Shared clipboard for text and images.
-- On-screen keyboard to send shortcuts to the remote computer.
-- Encrypted address book, protected by a master password. The home screen also remembers the last connection.
-- Screenshots of the remote computer without quality loss.
+- On-screen keyboard to send shortcuts to the remote computer, with quick buttons for Task Manager, Show desktop and Run.
+- Encrypted address book, protected by a master password. You choose how long it can go unused before it locks. The home screen also remembers the last connection.
+- Screenshots of the remote computer without quality loss, saved to a folder you choose or wherever you say each time.
 - H.264 video at up to 60 fps that adapts to the connection, and automatic reconnection after a short drop.
 - The pointer of the remote computer is visible, and on Windows a circle follows it so the person there can see what you do.
 - Both computers need the same version. If they differ, Teledesko says which one to update.

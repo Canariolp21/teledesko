@@ -7,7 +7,6 @@ from ..i18n import tr
 from ..red import normalize_id
 from .tema import button, card, label, setting_row
 
-LOCK_MINUTES = 10
 MIN_MASTER = 12
 
 
@@ -105,7 +104,7 @@ class AgendaPage(QWidget):
         self.layout_ = QVBoxLayout(self)
         self.layout_.setContentsMargins(0, 0, 0, 0)
         self.body = None
-        self.timer = QTimer(self, interval=LOCK_MINUTES * 60_000, singleShot=True)
+        self.timer = QTimer(self, singleShot=True)
         self.timer.timeout.connect(self.lock)
         self.refresh()
 
@@ -120,12 +119,20 @@ class AgendaPage(QWidget):
         page.setSpacing(12)
         self.layout_.addWidget(self.body)
         if self.agenda.unlocked:
-            self.timer.start()
+            self.used()
             self._list(page)
         elif self.agenda.exists:
             self._locked(page)
         else:
             self._create(page)
+
+    def used(self):
+        """Vuelve a contar el tiempo sin usar la agenda."""
+        minutes = self.window_.config["agenda_lock"]
+        if minutes:
+            self.timer.start(minutes * 60_000)
+        else:
+            self.timer.stop()
 
     def lock(self):
         self.agenda.lock()
@@ -154,7 +161,9 @@ class AgendaPage(QWidget):
     def _locked(self, page):
         frame, box = card()
         box.addWidget(label(tr("ag_locked"), "subtitle"))
-        box.addWidget(label(tr("ag_locked_hint", n=LOCK_MINUTES), "muted", wrap=True))
+        minutes = self.window_.config["agenda_lock"]
+        hint = tr("ag_locked_hint") + (" " + tr("ag_locked_auto", n=minutes) if minutes else "")
+        box.addWidget(label(hint, "muted", wrap=True))
         self.master = secret_field(tr("ag_master"))
         self.error = label("")
         self.error.hide()
@@ -216,7 +225,7 @@ class AgendaPage(QWidget):
         accepted = dialog.exec() == QDialog.DialogCode.Accepted
         self.dialog = None
         dialog.deleteLater()
-        self.timer.start()
+        self.used()
         return accepted
 
     def add(self, name="", address=""):
@@ -257,5 +266,5 @@ class AgendaPage(QWidget):
             self.refresh()
 
     def _connect(self, contact):
-        self.timer.start()
+        self.used()
         self.window_.connect_to(contact["address"], contact["password"])

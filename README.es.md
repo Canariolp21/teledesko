@@ -26,7 +26,7 @@
 - **Portapapeles compartido.** Copia un texto o una imagen en un equipo y pégalo en el otro.
 - **Teclado en pantalla** para enviar al equipo remoto combinaciones como Alt+Tab o Win+R.
 - **Agenda cifrada** para tus conexiones y sus contraseñas, protegida con una contraseña maestra.
-- **Hacer capturas** del equipo remoto sin pérdida de calidad.
+- **Hacer capturas** del equipo remoto sin pérdida de calidad, en la carpeta que elijas.
 - **Fluido en redes malas.** Vídeo H.264 de hasta 60 fps que se adapta a la conexión.
 - **Se reconecta solo** si la conexión se corta durante menos de un minuto, aproximadamente.
 - **Cifrado de extremo a extremo** y, por defecto, la otra persona tiene que aceptar cada conexión.
@@ -119,10 +119,11 @@ Para todo lo demás, consulta el [manual de usuario](docs/manual/teledesko-manua
 - Cinco intentos fallidos bloquean la entrada 60 segundos, y el doble cada vez que se repite, hasta 15 minutos.
 - El ID no es secreto. Lo que protege tu equipo es la contraseña: dásela solo a personas de confianza.
 - La agenda va cifrada con AES-256-GCM. Su clave sale de la contraseña maestra con Argon2id (128 MB por intento). La maestra
-  no se guarda, así que si se olvida no se puede recuperar. La agenda se bloquea tras 10 minutos sin usarla.
+  no se guarda, así que si se olvida no se puede recuperar. La agenda se bloquea tras 10 minutos sin usarla;
+  en Ajustes se puede cambiar ese tiempo o desactivar el bloqueo.
 - El portapapeles solo se comparte durante una sesión y solo con lo que copies mientras está abierta, nunca si la sesión es de
   solo ver. No se envía lo que los gestores de contraseñas marcan como privado. Se puede desactivar en Ajustes.
-- Si permites transferir ficheros, quien se conecte puede acceder a todos los ficheros de tu usuario.
+- Solo quien se conecta puede iniciar una transferencia de ficheros, en los dos sentidos. Si la permites, quien se conecte puede acceder a todos los ficheros de tu usuario.
 
 > [!CAUTION]
 > Nadie legítimo te llamará por sorpresa para pedirte que le dejes entrar en tu equipo. Si ocurre, es una estafa.

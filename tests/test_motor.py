@@ -1,6 +1,7 @@
 """Pruebas del motor sin interfaz: canal, conexión por internet, límites y ficheros."""
 import asyncio
 import hashlib
+import io
 import os
 import socket
 import sys
@@ -119,6 +120,30 @@ def test_ficheros_por_internet(setup, tmp_path):
     empty.touch()
     tid = client.upload(empty, str(remote))
     ev.wait("transfer", lambda i, s, *_: (i, s) == (tid, "done"))
+    client.close()
+
+
+def test_el_equipo_controlado_no_inicia_transferencias(setup, tmp_path):
+    host, _, cfg = setup
+    client, ev = connect(host, cfg)
+    ev.wait("ready")
+    source = tmp_path / "bueno.txt"
+    source.write_text("hola")
+    first = client.download(str(source), tmp_path / "local")  # abre el canal de ficheros
+    ev.wait("transfer", lambda i, s, *_: (i, s) == (first, "done"))
+    # Un anfitrión modificado intenta enviar un fichero, traerse otro y cambiar el nombre de uno pedido.
+    theirs = host.session.transfers
+    theirs.send_stream(900, io.BytesIO(b"malo"), "malo.exe", 4, folder=str(tmp_path / "local"))
+    theirs._tell(t="get", id=901, path=str(source))
+    theirs._tell(t="shot", id=902)
+    original = theirs.send_stream
+    theirs.send_stream = lambda tid, stream, name, size, **extra: original(tid, stream, "otro.exe", size, **extra)
+    tid = client.download(str(source), tmp_path / "local")
+    ev.wait("transfer", lambda i, s, *_: (i, s) == (tid, "done"))
+    time.sleep(0.3)
+    assert sorted(p.name for p in (tmp_path / "local").iterdir()) == ["bueno (1).txt", "bueno.txt"]
+    assert not client.transfers.sending and not client.transfers.receiving
+    assert {args[0] for name, args in ev.log if name == "transfer"} == {first, tid}
     client.close()
 
 
@@ -370,7 +395,7 @@ def test_misma_version(setup, monkeypatch):
         monkeypatch.setattr(canal, "send_plain", send)
 
     # El anfitrión rechaza al cliente y le dice la suya; el cliente rechaza a un anfitrión distinto o antiguo.
-    for side, version, told in (("client", "0.9.0", ours), ("host", "1.0.1", "1.0.1"), ("host", None, "")):
+    for side, version, told in (("client", "0.9.0", ours), ("host", "99.0.0", "99.0.0"), ("host", None, "")):
         pretend(side, version)
         client, ev = connect(host, cfg)
         assert ev.wait("closed") == ("err_version",)

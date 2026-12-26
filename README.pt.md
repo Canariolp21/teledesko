@@ -25,7 +25,7 @@
 - **Área de transferência partilhada.** Copie um texto ou uma imagem num computador e cole-o no outro.
 - **Teclado no ecrã** para enviar ao computador remoto combinações como Alt+Tab ou Win+R.
 - **Agenda encriptada** para as suas ligações e palavras-passe, protegida por uma palavra-passe mestra.
-- **Fazer capturas** do computador remoto sem perda de qualidade.
+- **Fazer capturas** do computador remoto sem perda de qualidade, na pasta que escolher.
 - **Fluido em redes fracas.** Vídeo H.264 até 60 fps que se adapta à ligação.
 - **Volta a ligar-se sozinho** se a ligação cair durante menos de um minuto, aproximadamente.
 - **Encriptação de ponta a ponta** e, por predefinição, a outra pessoa tem de aceitar cada ligação.
@@ -118,10 +118,11 @@ Para tudo o resto, consulte o [manual do utilizador](docs/manual/teledesko-manua
 - Cinco tentativas falhadas bloqueiam a entrada durante 60 segundos, e o dobro de cada vez que se repete, até 15 minutos.
 - O ID não é secreto. O que protege o seu computador é a palavra-passe: dê-a apenas a pessoas de confiança.
 - A agenda é encriptada com AES-256-GCM. A chave é obtida da palavra-passe mestra com Argon2id (128 MB por tentativa). A
-  mestra não é guardada, por isso não pode ser recuperada se a esquecer. A agenda bloqueia-se após 10 minutos sem uso.
+  mestra não é guardada, por isso não pode ser recuperada se a esquecer. A agenda bloqueia-se após 10 minutos sem uso;
+  nas Definições pode alterar esse tempo ou desativar o bloqueio.
 - A área de transferência só é partilhada durante uma sessão e só com o que copiar enquanto está aberta, nunca se a sessão for
   apenas de visualização. O que os gestores de palavras-passe marcam como privado não é enviado. Pode desativá-la nas Definições.
-- Se permitir a transferência de ficheiros, quem se ligar pode aceder a todos os ficheiros do seu utilizador.
+- Só quem se liga pode iniciar uma transferência de ficheiros, nos dois sentidos. Se a permitir, quem se ligar pode aceder a todos os ficheiros do seu utilizador.
 
 > [!CAUTION]
 > Ninguém legítimo lhe ligará de surpresa a pedir acesso ao seu computador. Se acontecer, é uma burla.

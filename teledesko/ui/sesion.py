@@ -1,19 +1,21 @@
 """Ventana con la pantalla del equipo remoto."""
+import shutil
 import sys
 import time
 from collections import deque
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from PySide6.QtCore import QEvent, QPointF, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QPointF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QImage, QPainter, QPen, QPolygonF
-from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QHBoxLayout, QScrollArea,
+from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QScrollArea,
                                QVBoxLayout, QWidget)
 
 from ..i18n import tr
 from .ficheros import FilesWindow
 from .portapapeles import ClipboardLink
 from .teclado import Keyboard
-from .tema import C, button, icon, label
+from .tema import C, button, icon, label, pictures
 from .visor import Viewer
 
 K = Qt.Key
@@ -210,6 +212,7 @@ class SessionWindow(QWidget):
         self.client, self.info, self.config = client, info, config
         self.files = self.keyboard = None
         self.shots, self.frames, self.monitor = {}, deque(maxlen=90), 0
+        self.shot_folder = pictures()  # donde se propone guardar las capturas
         self.latency = None
         self.setObjectName("root")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
@@ -375,11 +378,14 @@ class SessionWindow(QWidget):
         if tid in self.shots:
             if state == "progress":
                 return
-            del self.shots[tid]
+            waiting = self.shots.pop(tid)
             self.shot_button.setEnabled(True)
             if state == "done":
                 QApplication.clipboard().setImage(QImage(detail))
-                self.tell(tr("shot_saved", path=detail), detail, 8)
+                if waiting:
+                    self._ask_shot(detail, waiting)
+                else:
+                    self.tell(tr("shot_saved", path=detail), detail, 8)
             else:
                 self.tell(tr("shot_failed"))
 
@@ -388,11 +394,39 @@ class SessionWindow(QWidget):
 
     # --- acciones ---
     def take_screenshot(self):
-        pictures = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.PicturesLocation)
-        folder = Path(pictures or Path.home()) / "Teledesko"
+        """Sin una carpeta elegida, la captura espera en una temporal: así la imagen es la del momento
+        en que se pulsó, y no la de cuando se termina de elegir dónde guardarla."""
+        folder, waiting = self.config["shots_folder"], None
+        if not folder or not Path(folder).is_dir():
+            waiting = TemporaryDirectory(prefix="teledesko-", ignore_cleanup_errors=True)
+            folder = waiting.name
         name = f"{self.info['peer']['name']} {time.strftime('%Y-%m-%d %H.%M.%S')}.png"
         self.shot_button.setEnabled(False)
-        self.shots[self.client.screenshot(folder, name)] = True
+        self.shots[self.client.screenshot(Path(folder), name)] = waiting
+
+    def _ask_shot(self, path, temporary):
+        dialog = QFileDialog(self, tr("shot_where"), self.shot_folder, "PNG (*.png)")
+        dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
+        dialog.setDefaultSuffix("png")
+        dialog.selectFile(Path(path).name)
+
+        def done(result):
+            if result:
+                target = str(Path(dialog.selectedFiles()[0]))
+                try:
+                    shutil.move(path, target)
+                    self.shot_folder = str(Path(target).parent)
+                    self.tell(tr("shot_saved", path=target), target, 8)
+                except OSError:
+                    self.tell(tr("shot_unsaved", path=target), seconds=8)
+            else:
+                self.tell(tr("shot_copied"), seconds=8)
+            temporary.cleanup()
+            dialog.deleteLater()
+            self.canvas.setFocus()
+
+        dialog.finished.connect(done)
+        dialog.open()  # sin bloquear: la sesión puede cortarse mientras se elige
 
     def open_files(self):
         if not self.files:
@@ -453,6 +487,8 @@ class SessionWindow(QWidget):
     def closeEvent(self, event):
         if self.files:
             self.files.close()
+        for dialog in self.findChildren(QFileDialog):  # una captura sin guardar
+            dialog.reject()
         self.clip.stop()
         self.client.close()
         super().closeEvent(event)

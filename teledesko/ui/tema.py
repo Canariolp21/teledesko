@@ -2,7 +2,8 @@
 from pathlib import Path
 from string import Template
 
-from PySide6.QtCore import Property, QByteArray, QEasingCurve, QPropertyAnimation, QRectF, QSize, Qt
+from PySide6.QtCore import (Property, QByteArray, QEasingCurve, QPropertyAnimation, QRectF, QSize,
+                            QStandardPaths, Qt)
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QFrame, QHBoxLayout, QLabel,
@@ -204,6 +205,11 @@ def line():
     frame.setObjectName("line")
     frame.setFixedHeight(1)
     return frame
+
+
+def pictures():
+    place = QStandardPaths.StandardLocation.PicturesLocation
+    return QStandardPaths.writableLocation(place) or str(Path.home())
 
 
 def setting_row(title, hint, *controls):

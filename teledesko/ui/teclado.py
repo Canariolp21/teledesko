@@ -5,9 +5,8 @@ from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QSizePolicy, QVBoxLayout
 from ..i18n import tr
 from .tema import button
 
-COMBOS = [("key_task", "Ctrl+Shift+Esc", ["ctrl", "shift", "esc"]), ("key_win", "Win", ["cmd"]),
-          ("key_tab", "Alt+Tab", ["alt", "tab"]), ("key_close", "Alt+F4", ["alt", "f4"]),
-          ("key_desktop", "Win+D", ["cmd", "d"]), ("key_run", "Win+R", ["cmd", "r"])]
+COMBOS = [("key_task", "Ctrl+Shift+Esc", ["ctrl", "shift", "esc"]), ("key_desktop", "Win+D", ["cmd", "d"]),
+          ("key_run", "Win+R", ["cmd", "r"])]
 MODIFIERS = ("ctrl", "alt", "shift", "cmd")
 ARROWS = {"left": "←", "up": "↑", "down": "↓", "right": "→"}
 # Por idioma: cuatro filas de caracteres y las mismas con Mayús.
@@ -70,6 +69,7 @@ class Keyboard(QWidget):
         quick.setSpacing(4)
         for key, shortcut, keys in COMBOS:
             quick.addWidget(self._key(tr(key), lambda k=keys: self.output.emit(dict(t="combo", keys=k)), shortcut))
+        quick.addStretch()
         layout = QHBoxLayout(self)
         layout.setContentsMargins(10, 8, 10, 10)
         layout.setSpacing(14)

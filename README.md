@@ -25,7 +25,7 @@
 - **Shared clipboard.** Copy text or an image on one computer and paste it on the other.
 - **On-screen keyboard** to send shortcuts such as Alt+Tab or Win+R to the remote computer.
 - **Encrypted address book** for your connections and their passwords, protected by a master password.
-- **Take screenshots** of the remote computer without quality loss.
+- **Take screenshots** of the remote computer without quality loss, saved to a folder you choose.
 - **Smooth on poor networks.** H.264 video at up to 60 fps that adapts to the connection.
 - **Reconnects by itself** if the connection drops for less than about a minute.
 - **End-to-end encryption**, and the other person has to accept each connection by default.
@@ -119,10 +119,10 @@ For everything else, read the [user manual](docs/manual/teledesko-manual-en.pdf)
 - The ID is not secret. The password is what protects your computer: give it only to people you trust.
 - The address book is encrypted with AES-256-GCM. Its key is derived from the master password with Argon2id (128 MB per
   attempt). The master password is not stored, so a forgotten one cannot be recovered. The book locks after 10 minutes
-  without use.
+  without use; you can change that time or turn it off in Settings.
 - The clipboard is shared only during a session, only with what you copy while it is open, and never when the session is
   view-only. Content that password managers mark as private is skipped. You can turn it off in Settings.
-- If you allow file transfer, whoever connects can reach every file your user can open.
+- Only the person who connects can start a file transfer, in either direction. If you allow it, whoever connects can reach every file your user can open.
 
 > [!CAUTION]
 > Nobody legitimate will call you out of the blue and ask to connect to your computer. If that happens, it is a scam.

@@ -198,7 +198,9 @@ class Client:
 
     def download(self, remote_path, folder):
         tid = next(self._ids)
-        self.transfers.request(tid, folder, t="get", path=remote_path)
+        # El nombre lo pone quien pide, no el otro equipo: así no puede enviar otra cosa en su lugar.
+        name = remote_path.replace("\\", "/").rpartition("/")[2]
+        self.transfers.request(tid, folder, name, t="get", path=remote_path)
         self._files_wanted.set()
         return tid
 

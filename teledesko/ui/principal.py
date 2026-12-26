@@ -1,9 +1,10 @@
 """Ventana principal: Inicio, Agenda, Equipos y Ajustes."""
 import sys
 import threading
+from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QDialog, QFrame, QHBoxLayout,
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout,
                                QLineEdit, QMainWindow, QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout,
                                QWidget)
 
@@ -16,7 +17,9 @@ from ..i18n import LANGUAGES, set_language, tr
 from ..red import discover, local_ip, normalize_id
 from .agenda import AgendaPage, pretty, strong
 from .puente import ClientBridge, HostBridge
-from .tema import C, Switch, app_icon, apply_theme, button, card, label, line, setting_row
+from .tema import C, Switch, app_icon, apply_theme, button, card, label, line, pictures, setting_row
+
+LOCK_TIMES = (2, 5, 10, 30, 60)  # minutos
 
 
 def valid_port(text):
@@ -486,6 +489,20 @@ class MainWindow(QMainWindow):
             controls.append(button(tr("remove"), "danger", on_click=lambda: self._set_fixed("")))
         box.addWidget(setting_row(tr("set_fixed"), tr("set_fixed_on" if active else "set_fixed_hint"), *controls))
 
+        box = section("nav_agenda")
+        times = [(n, tr("minutes", n=n)) for n in LOCK_TIMES] + [(0, tr("never"))]
+        box.addWidget(setting_row(tr("set_lock"), tr("set_lock_hint"), combo(
+            times, self.config["agenda_lock"], self._set_lock)))
+
+        box = section("set_shots")
+        folder = self.config["shots_folder"]
+        controls = [button(tr("choose"), on_click=self._choose_shots)]
+        if folder:
+            controls.append(button(tr("remove"), on_click=lambda: self._set_shots("")))
+        # El espacio invisible deja partir en varias líneas una ruta larga.
+        shown = folder.replace("\\", "\\\u200b").replace("/", "/\u200b")
+        box.addWidget(setting_row(tr("set_shots_folder"), shown or tr("set_shots_hint"), *controls))
+
         box = section("set_internet")
         toggle = Switch(self.config["internet"], self._set_internet, tr("set_net"))
         box.addWidget(setting_row(tr("set_net"), tr("set_net_hint"), toggle))
@@ -528,6 +545,20 @@ class MainWindow(QMainWindow):
 
     def _set_fixed(self, password):
         self.host.set_fixed_password(password)
+        QTimer.singleShot(0, self.rebuild)
+
+    def _set_lock(self, minutes):
+        self.config["agenda_lock"] = minutes
+        self.agenda_page.refresh()
+
+    def _choose_shots(self):
+        folder = QFileDialog.getExistingDirectory(self, tr("set_shots_folder"),
+                                                  self.config["shots_folder"] or pictures())
+        if folder:
+            self._set_shots(str(Path(folder)))
+
+    def _set_shots(self, folder):
+        self.config["shots_folder"] = folder
         QTimer.singleShot(0, self.rebuild)
 
     def _set_internet(self, on):

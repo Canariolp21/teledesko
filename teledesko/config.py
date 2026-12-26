@@ -11,6 +11,8 @@ DEFAULTS = {
     "language": "", "theme": "auto", "internet": True,
     "ask": True, "allow_control": True, "allow_files": True, "clipboard": True,
     "fixed_salt": "", "fixed_secret": "", "recent": [], "quality": "balanced", "gpu": True,
+    "agenda_lock": 10,  # minutos sin usarla; 0: no se bloquea sola
+    "shots_folder": "",  # vacío: se pregunta en cada captura
     "port": 0, "internet_port": 0,  # 0: los habituales
 }
 
