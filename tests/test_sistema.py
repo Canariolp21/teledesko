@@ -420,3 +420,107 @@ def test_with_the_service_the_user_settings_keep_no_password(tmp_path, monkeypat
     answers.append(True)
     MainWindow._set_access(window, {**fixed_credentials("otra clave larga 8"), "internet": False})
     assert stored() == ["", ""] and config["internet"] is False and config["ask"] is True
+
+
+def test_lista_de_transferencias(monkeypatch, tmp_path):
+    """La ✕ cancela solo su fichero y «Limpiar completados» no toca los que siguen."""
+    from PySide6.QtWidgets import QApplication
+    from teledesko.ui import ficheros
+    from teledesko.ui.puente import ClientBridge
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    monkeypatch.setattr(ficheros, "list_dir", lambda path: {"path": str(tmp_path), "parent": None, "entries": []})
+    bridge, cancelled = ClientBridge(), []
+    client = types.SimpleNamespace(send=lambda **msg: None, cancel=cancelled.append)
+    window = ficheros.FilesWindow(client, bridge, "PC")
+    rows = window.transfers
+    for tid in range(4):
+        window._add(tid, f"{tid}.txt", "left", window.local)
+        bridge.transfer(tid, "progress", 5, 10, "")
+    running = window.rows[0][0]
+    assert not window.clear.isEnabled()
+    rows.itemWidget(window.rows[1][0], 3).click()
+    assert cancelled == [1]
+    stopped = window.rows[1][0]
+    bridge.transfer(1, "cancelled", 0, 10, "")
+    assert stopped.text(2) and rows.itemWidget(stopped, 3) is None
+    bridge.transfer(2, "done", 10, 10, "")
+    bridge.transfer(3, "error", 0, 10, "x")
+    assert window.clear.isEnabled() and rows.topLevelItemCount() == 4
+    window.clear.click()
+    assert rows.topLevelItemCount() == 1 and rows.topLevelItem(0) is running
+    assert not window.clear.isEnabled() and rows.itemWidget(running, 3) is not None
+    window.close()
+
+
+# --- ventana de control ---
+
+def session_window(monitors=1, route="direct"):
+    from PySide6.QtWidgets import QApplication
+    from teledesko.config import DEFAULTS
+    from teledesko.ui.puente import ClientBridge
+    from teledesko.ui.sesion import SessionWindow
+    app = QApplication.instance() or QApplication([])
+    client = types.SimpleNamespace(send=lambda **_: None, send_clipboard=lambda *_: None, close=lambda: None)
+    info = dict(peer={"name": "PC"}, control=False, files=True, monitors=[dict(width=1920, height=1080)] * monitors,
+                route=route, os="Windows")
+    return app, SessionWindow(client, ClientBridge(), info, dict(DEFAULTS, gpu=False))
+
+
+def test_semaforo_de_la_conexion():
+    from teledesko.ui.sesion import Health
+    health, now = Health(), 0
+
+    def after(*delays):
+        nonlocal now
+        for ms in delays:
+            now += 2
+            health.add(ms, now)
+        return health.level(now)
+    assert health.level(0) is None
+    assert after(40, 45, 99) == "good"
+    assert after(2000, 50) == "good"              # un pico suelto no cuenta
+    assert after(150, 150) == "fair"
+    assert after(95, 105, 95, 105, 95) == "fair"  # en el límite no parpadea
+    assert after(80, 80) == "good"
+    assert after(300, 900) == "bad"
+    assert after(280, 280, 280) == "bad"
+    assert after(200, 200) == "fair"
+    assert health.level(now + 6) == "bad"         # el otro equipo ha dejado de responder
+    health.reset()
+    assert health.level(now) is None
+
+
+@pytest.mark.parametrize("ms, level", [(48, "good"), (164, "fair"), (2092, "bad")])
+def test_estado_de_la_conexion_en_color(ms, level):
+    from teledesko.i18n import tr
+    from teledesko.ui.tema import C
+    app, window = session_window()
+    window.bridge.sig_latency.emit(ms, "direct")
+    window._show_stats()
+    assert C["light_" + level] in window.status.text() and f"{ms} ms" in window.status.text()
+    assert tr("health_" + level, fair=100, bad=300) in window.status.toolTip()
+    window._reconnecting(True)
+    assert "●" not in window.status.text()
+    window.close()
+
+
+@pytest.mark.parametrize("language", ["es", "en", "pt"])
+@pytest.mark.parametrize("full", [False, True])
+def test_desconectar_siempre_cabe(monkeypatch, language, full):
+    from PySide6.QtWidgets import QPushButton
+    from teledesko import i18n
+    monkeypatch.setattr(i18n, "_current", language)
+    app, window = session_window(monitors=2, route="relay")
+    window.isFullScreen = lambda: full
+    window.show()
+    window.bridge.sig_latency.emit(2092, "relay")
+    window._show_stats()
+    leave = next(b for b in window.findChildren(QPushButton) if b.objectName() == "danger")
+    for width in (1600, 1093, 911, 853, 1600):
+        window.resize(width, 500)
+        app.processEvents()
+        assert window.width() == width and window.bar.sizeHint().width() <= width
+        assert leave.mapTo(window, leave.rect().topRight()).x() < width
+        assert window.keys.text() or window.keys.toolTip()
+    assert window.keys.text()  # al volver a haber sitio, vuelven los nombres
+    window.close()

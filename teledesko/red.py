@@ -138,8 +138,14 @@ class TcpLink:
     def route(self):
         return self.kind
 
+    def delays(self):
+        return []  # solo se sabe por internet
 
-def open_link(target, my_id):
+    def own_addresses(self):
+        return []
+
+
+def open_link(target, my_id, internet_port=0):
     """Llega a un ID o dirección. El resultado tiene socket, open(), route() y peer_id."""
     peer_id = normalize_id(target)
     if not peer_id:
@@ -155,4 +161,4 @@ def open_link(target, my_id):
         except ChannelError:
             pass
     from . import internet  # carga una biblioteca nativa: solo cuando hace falta
-    return internet.connect(peer_id)
+    return internet.connect(peer_id, internet_port)

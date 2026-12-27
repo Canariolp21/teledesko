@@ -23,7 +23,7 @@ from teledesko.config import Config
 from teledesko.ficheros import MAX_CLIP, safe_name
 from teledesko.red import is_local
 from teledesko.pantalla import same_image
-from teledesko.ritmo import Pacer
+from teledesko.ritmo import START_RATE, Pacer
 from teledesko.video import HEADER, QUALITIES, Decoder, Encoder
 
 
@@ -121,6 +121,68 @@ def test_ficheros_por_internet(setup, tmp_path):
     tid = client.upload(empty, str(remote))
     ev.wait("transfer", lambda i, s, *_: (i, s) == (tid, "done"))
     client.close()
+
+
+def leftovers(folder):
+    return sorted(p.name for p in folder.iterdir()) if folder.exists() else []
+
+
+def test_cancelar_un_fichero_no_toca_los_demas(setup, tmp_path):
+    host, _, cfg = setup
+    client, ev = connect(host, cfg)
+    ev.wait("ready")
+    big, other = tmp_path / "grande.bin", tmp_path / "otro.bin"
+    with open(big, "wb") as f:
+        f.truncate(2_000_000_000)
+    other.write_bytes(os.urandom(3_000_000))
+    up, down = client.upload(big, str(tmp_path / "r")), client.download(str(big), tmp_path / "l")
+    for tid in (up, down):
+        ev.wait("transfer", lambda i, s, done, *_: (i, s) == (tid, "progress") and done > 1_000_000)
+    for tid in (up, down):
+        client.cancel(tid)
+        client.cancel(tid)  # pulsar dos veces no hace nada más
+    kept = client.upload(other, str(tmp_path / "r"))
+    ev.wait("transfer", lambda i, s, *_: (i, s) == (kept, "done"))
+    end = time.monotonic() + 5
+    while (host.session.transfers.busy or leftovers(tmp_path / "r") != ["otro.bin"]) and time.monotonic() < end:
+        time.sleep(0.05)
+    assert not host.session.transfers.busy and not client.transfers.busy
+    assert leftovers(tmp_path / "r") == ["otro.bin"] and leftovers(tmp_path / "l") == []
+    for tid in (up, down):
+        assert [a[1] for n, a in ev.log if n == "transfer" and a[0] == tid and a[1] != "progress"] == ["cancelled"]
+    client.close()
+
+
+def test_cancelar_durante_un_corte(setup, tmp_path):
+    host, _, cfg = setup
+    client, ev = connect(host, cfg)
+    ev.wait("ready")
+    big = tmp_path / "grande.bin"
+    with open(big, "wb") as f:
+        f.truncate(2_000_000_000)
+    tid = client.upload(big, str(tmp_path / "r"))
+    ev.wait("transfer", lambda i, s, done, *_: s == "progress" and done > 1_000_000)
+    theirs = host.session.transfers
+    for channel in (client.channel, client.transfers.channel):
+        channel.sock.shutdown(socket.SHUT_RDWR)
+    client.cancel(tid)
+    ev.wait("reconnecting", lambda on: not on)
+    end = time.monotonic() + 10
+    while (theirs.busy or leftovers(tmp_path / "r")) and time.monotonic() < end:
+        time.sleep(0.05)
+    assert not theirs.busy and leftovers(tmp_path / "r") == []
+    client.close()
+
+
+def test_cancelar_cuando_el_otro_ya_habia_terminado(tmp_path):
+    from teledesko.ficheros import CANCELLED, Transfers
+    transfers, log = Transfers(lambda *a: log.append(a)), []
+    mine, before = tmp_path / "recibido.txt", tmp_path / "de antes.txt"
+    mine.write_text("x"), before.write_text("x")
+    transfers.finished[3] = str(mine)
+    transfers._on_message({"t": "file_error", "id": 3, "error": CANCELLED})
+    transfers._on_message({"t": "file_error", "id": 3, "error": CANCELLED})
+    assert leftovers(tmp_path) == ["de antes.txt"]
 
 
 def test_el_equipo_controlado_no_inicia_transferencias(setup, tmp_path):
@@ -324,6 +386,91 @@ def test_ritmo_baja_con_cola_y_se_recupera():
     late = [d for when, d in delays if 5 < when < 15]
     assert 1e6 < low < 4e6 and sum(late) / len(late) < 0.2
     assert pacer.rate > 2.5 * low
+
+
+@pytest.mark.parametrize("rate, fps", [(300_000, 10), (1_500_000, 20)])
+def test_con_poca_red_se_gasta_el_caudal(rate, fps):
+    """x264 cree que recibe 60 imágenes por segundo: con menos, no debe enviar una parte mínima."""
+    rng = np.random.default_rng(1)
+    encoder = Encoder(use_hardware=False)
+    sizes = []
+    for _ in range(fps * 2):
+        pixels = np.repeat(np.repeat(rng.integers(0, 255, (15, 20, 4), np.uint8), 48, 0), 64, 1)
+        sizes.append(len(encoder.encode(np.ascontiguousarray(pixels), "balanced", rate, 1.0, fps)[0]) * 8)
+    assert 0.6 * rate < sum(sizes[fps:]) < 1.5 * rate
+
+
+def test_los_picos_de_retardo_no_hunden_el_caudal():
+    """Línea de 1,5 Mbit/s y 800 ms con paradas de hasta 1,2 s, y un vídeo que no gasta todo."""
+    import random
+    chance = random.Random(1)
+    pacer, now, seq, free_at, acks, next_time, rates = Pacer(), 0.0, 0, 0.0, [], 0.0, []
+    stops, moment = [], 0.0
+    while moment < 60:
+        moment += chance.expovariate(1 / 1.5)
+        stops.append((moment, moment + chance.uniform(0.2, 1.2)))
+        moment = stops[-1][1]
+    pacer.probed(0.5, 1e6, now)
+    pacer.wants = True
+    while now < 60:
+        while acks and acks[0][0] <= now:
+            pacer.acked(acks.pop(0)[1], now)
+        if now >= next_time and pacer.can_send(now):
+            next_time = now + 1 / pacer.fps
+            size, seq = int(pacer.rate * 0.35 / pacer.fps / 8), seq + 1
+            pacer.sent(seq, size, now)
+            start = max(free_at, now)
+            start = next((end for begin, end in stops if begin <= start < end), start)
+            free_at = start + size * 8 / 1.5e6
+            acks.append((free_at + 0.4, seq))
+        now += 1 / 120
+        rates.append(pacer.rate)
+    assert sorted(rates)[len(rates) // 2] > 200_000
+
+
+def test_no_sube_el_caudal_sin_gastarlo():
+    pacer, now = Pacer(), 0.0
+    for seq in range(200):  # imágenes casi vacías por una red de la que no se sabe nada
+        pacer.sent(seq, 100, now)
+        pacer.acked(seq, now + 0.09)
+        now += 0.1
+    assert pacer.rate <= START_RATE
+
+
+@pytest.mark.parametrize("relayed, copies", [(True, 1), (False, 2)])
+def test_por_el_repetidor_no_se_duplica(relayed, copies):
+    """Un camino estrecho se llena solo con mover el ratón si cada mensaje va dos veces."""
+    written = []
+
+    class Lane:
+        written = confirmed = 0
+        cwnd = 16_000
+
+        def __init__(self):
+            self.relayed = relayed
+
+        def check(self):
+            pass
+
+        def eta(self, size):
+            return 0.1
+
+        async def write(self, data):
+            written.append(data)
+
+    async def scenario():
+        ours, theirs = internet._pair()
+        flow = internet.Flow(ours, 0)
+        flow.lanes = [Lane(), Lane(), Lane()]
+        flow._room.set()
+        theirs.sendall(b"raton")
+        await asyncio.sleep(0.2)
+        flow.close()
+        await asyncio.sleep(0)
+        theirs.close()
+
+    asyncio.run(scenario())
+    assert len(written) == copies
 
 
 def test_conserva_los_ajustes_de_pydesk(monkeypatch, tmp_path):
@@ -531,20 +678,24 @@ def test_cambiar_puertos(monkeypatch, tmp_path):
     events.wait("lan", lambda ok: ok)
 
     # Internet: el puerto UDP fijo se usa si está libre; si no, se sigue con otro.
-    async def bound():
-        endpoint = await listener._bind(internet.key_for("123456789"))
+    async def bound(*more):
+        endpoint, _ = await internet.bind_fixed(internet.key_for("123456789"), [port, *more])
         try:
             return int(endpoint.bound_sockets()[0].rsplit(":", 1)[1])
         finally:
             await endpoint.close()
 
-    listener = object.__new__(internet.Listener)
-    listener.port = free(socket.SOCK_DGRAM)
-    run = lambda: asyncio.run_coroutine_threadsafe(bound(), internet._loop()).result(20)
-    assert run() == listener.port
+    port = free(socket.SOCK_DGRAM)
+    run = lambda *more: asyncio.run_coroutine_threadsafe(bound(*more), internet._loop()).result(20)
+    assert run() == port
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as taken:
-        taken.bind(("", listener.port))
-        assert run() != listener.port
+        taken.bind(("", port))
+        assert run() != port
+        # Quien controla usa el siguiente: el elegido lo tiene la espera de este mismo equipo.
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.bind(("", 0))
+            following = probe.getsockname()[1]
+        assert run(following) == following
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="solo Linux")
@@ -599,3 +750,119 @@ def test_textos_de_qt():
         assert app.translate("QPlatformTheme", "Save") == save
         assert app.translate("QFileDialog", "File &name:") == name
         assert app.translate("QFileDialog", "sin traducir") == "sin traducir"
+
+
+def measure(monkeypatch, spoil=lambda key: key):
+    """Mide entre dos partes de este mismo equipo. `spoil` cambia la clave que recibe la segunda."""
+    from teledesko import medidor
+    monkeypatch.setattr(medidor, "STUN", ())
+    monkeypatch.setattr(medidor, "TCP_TARGETS", (("127.0.0.1", 9),))
+    monkeypatch.setattr(medidor, "ALONE_SECONDS", 1)
+    monkeypatch.setattr(medidor, "CONTACT_SECONDS", 2)
+    monkeypatch.setattr(medidor, "GAP", 0.3)
+    monkeypatch.setattr(medidor, "TESTS", (
+        medidor.Test("idle", seconds=1), medidor.Test("up", up=300, seconds=1),
+        medidor.Test("down", down=300, seconds=1), medidor.Test("tcp_idle", tcp="ping", seconds=1)))
+    hosted = medidor.Hosted(lambda msg: meter.inbox.put(msg))
+
+    def send(**msg):
+        hosted.message({**msg, "key": spoil(msg["key"])})
+
+    meter = medidor.Meter(send, lambda: [5], addresses=["127.0.0.1"])
+    return meter.run()
+
+
+@pytest.mark.parametrize("language", ["en", "pt"])
+def test_informe_de_la_medicion_traducido(monkeypatch, language):
+    from teledesko import i18n
+    monkeypatch.setattr(i18n, "_current", language)
+    report = measure(monkeypatch)
+    assert i18n.tr("m_between") in report and i18n.tr("m_up_good", rate=300) in report
+    assert "m_" not in report and "{" not in report
+
+
+def test_medicion_de_la_linea(monkeypatch):
+    report = measure(monkeypatch)
+    assert "perdidos 0.0 %" in report and "La subida aguanta bien 300" in report
+    assert "TCP: ida y vuelta" in report
+    assert "127.0.0.1" not in report  # el informe se comparte: sin direcciones
+
+
+def test_medicion_sin_la_clave_no_hay_respuesta(monkeypatch):
+    report = measure(monkeypatch, lambda key: "00" * 32)
+    assert "no han podido hablarse" in report and "Subida" not in report
+
+
+@pytest.mark.parametrize("closing", ["escucha", "sesión"])
+def test_al_cerrar_queda_libre_el_puerto(monkeypatch, closing):
+    """El puerto abierto en el router tiene que servir también para la conexión siguiente."""
+    def wait_for(test):
+        end = time.monotonic() + 10
+        while not test():
+            assert time.monotonic() < end
+            time.sleep(0.1)
+
+    def busy():
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            try:
+                s.bind(("0.0.0.0", 45871))
+            except OSError:
+                return True
+        return False
+
+    async def bind(key=None, port=0):
+        builder = iroh.EndpointBuilder()
+        builder.apply_n0()
+        builder.relay_mode(iroh.RelayMode.disabled())
+        builder.alpns([internet.ALPN])
+        if key:
+            builder.secret_key(key)
+        builder.bind_addr(f"0.0.0.0:{port}")
+        return await builder.bind()
+
+    monkeypatch.setattr(internet, "bind", bind)
+    public = iroh.SecretKey.from_bytes(internet.key_for("123456789")).public()
+    monkeypatch.setattr(internet, "address_of", lambda _: iroh.EndpointAddr(public, None, ["127.0.0.1:45871"]))
+    sockets = []
+    listener = internet.Listener("123456789", sockets.append, lambda *_: None, 45871)
+    wait_for(busy)
+    if closing == "sesión":
+        link = internet.connect("123456789")
+        time.sleep(1)
+        link.socket.close()
+    listener.stop()
+    wait_for(lambda: not busy())
+
+
+@pytest.mark.parametrize("sent, own, expected", [
+    (1_000_000, 50_000, True),    # otro programa llena la subida
+    (1_000_000, 900_000, False),  # es el propio Teledesko, por ejemplo con un fichero
+    (20_000, 0, False),           # muy poco para estorbar
+])
+def test_otros_programas_ocupan_la_subida(monkeypatch, sent, own, expected):
+    from teledesko import subida
+    counter = iter([2 ** 32 - 10, (sent - 10) % 2 ** 32])  # el contador da la vuelta entre medias
+    clock = iter([0.0, 10.0])
+    monkeypatch.setattr(subida, "sent_bytes", lambda: next(counter))
+    monkeypatch.setattr(subida.time, "monotonic", lambda: next(clock))
+    others = subida.Others()
+    assert others.read(0) == 0
+    rate = others.read(own)
+    assert (rate > 700) if expected else rate == 0
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="solo Windows")
+def test_contador_de_la_tarjeta_de_red_en_windows():
+    from teledesko import subida
+    import ctypes
+    assert ctypes.sizeof(subida._Row) == 860
+    assert subida.sent_bytes() is not None
+
+
+def test_todos_los_textos_en_los_tres_idiomas():
+    from string import Formatter
+    from teledesko.i18n import LANGUAGES, T
+    fields = lambda text: sorted(name for _, name, *_ in Formatter().parse(text) if name)
+    for key, texts in T.items():
+        assert len(texts) == len(LANGUAGES) and all(texts), key
+        assert fields(texts[0]) == fields(texts[1]) == fields(texts[2]), key

@@ -27,6 +27,7 @@ SMALL_CLIP = 32 * 1024
 MAX_CLIP = 12 * 1024 * 1024  # lo máximo que se comparte del portapapeles
 MAX_ACTIVE = 2000
 DATA = struct.Struct(">I")
+CANCELLED = "err_cancelled"
 
 
 def safe_name(name):
@@ -110,7 +111,8 @@ class Receiving:
 class Transfers:
     """Envíos y recepciones de un extremo. Los ids los elige siempre el cliente.
 
-    on_event(id, estado, hechos, total, detalle), con estado "progress", "done" o "error".
+    on_event(id, estado, hechos, total, detalle), con estado "progress", "done", "error" o
+    "cancelled".
     on_request(mensaje) atiende lo que no es parte de un envío (lo usa el anfitrión).
     on_clip(datos) recibe lo copiado en el otro equipo cuando es grande.
     """
@@ -120,6 +122,7 @@ class Transfers:
         self._clip = None  # pendiente de enviar; solo interesa lo último que se copió
         self.channel = None
         self.sending, self.receiving, self.finished = {}, {}, {}
+        self._cancelled = {}  # avisos que el otro equipo aún no ha confirmado, por si hay un corte
         self._work = threading.Condition(threading.RLock())
         self._inbox = threading.Lock()
         self._closed = False
@@ -131,7 +134,7 @@ class Transfers:
 
     @property
     def busy(self):
-        return bool(self.sending or self.receiving or self._clip)
+        return bool(self.sending or self.receiving or self._clip or self._cancelled)
 
     # --- conexión ---
     def attach(self, channel):
@@ -151,6 +154,7 @@ class Transfers:
                 state.announced = state.ended = False
                 state.position = state.acked
             pending = [s.request for s in self.receiving.values() if s.request and not s.file]
+            self._outbox.extend(self._cancelled.values())
             if self._worker is None:
                 self._worker = threading.Thread(target=self._send_loop, daemon=True)
                 self._worker.start()
@@ -225,6 +229,15 @@ class Transfers:
         with self._work:
             if tid not in self.receiving and tid not in self.finished and len(self.receiving) < MAX_ACTIVE:
                 self.receiving[tid] = Receiving(folder)
+
+    def cancel(self, tid):
+        """Abandona un envío o una recepción. En los dos equipos se borra la parte ya copiada."""
+        with self._inbox:  # así no puede terminar justo mientras se cancela
+            if self._drop(tid, "", "cancelled"):
+                notice = {"t": "file_error", "id": tid, "error": CANCELLED}
+                with self._work:
+                    self._cancelled[tid] = notice
+                self._tell(**notice)
 
     # --- envío: un solo hilo, primero lo que menos falta ---
     def _next(self):
@@ -363,7 +376,15 @@ class Transfers:
         elif kind in ("file_ack", "file_from", "file_done"):
             self._on_sent(kind, tid, msg)
         elif kind == "file_error":
+            if msg.get("error") == CANCELLED:
+                self._tell(t="file_cancelled", id=tid)
+                if tid in self.finished:
+                    self._undo(tid)
+                    return
             self._drop(tid, str(msg.get("error", "")))
+        elif kind == "file_cancelled":
+            with self._work:
+                self._cancelled.pop(tid, None)
         elif self.on_request:
             self.on_request(msg)
 
@@ -414,7 +435,16 @@ class Transfers:
             self._rate += (speed - self._rate) * 0.5
             self._mark, self._count = now, 0
 
-    def _drop(self, tid, detail):
+    def _undo(self, tid):
+        """Quien enviaba lo canceló cuando aquí acababa de terminar, y aún no lo sabía."""
+        try:
+            with quien.acting():
+                Path(self.finished.pop(tid)).unlink(missing_ok=True)
+        except OSError as exc:
+            log.warning("no se pudo borrar un fichero cancelado: %s", exc)
+
+    def _drop(self, tid, detail, state="error"):
+        """Quita una transferencia y lo que hubiera a medias. Devuelve si existía."""
         with self._work:
             sent, got = self.sending.pop(tid, None), self.receiving.pop(tid, None)
             self._work.notify_all()
@@ -428,7 +458,8 @@ class Transfers:
             except OSError as exc:
                 log.warning("quedó un fichero a medias: %s", exc)
         if sent or got:
-            self.on_event(tid, "error", 0, (sent or got).size, detail)
+            self.on_event(tid, state, 0, (sent or got).size, detail)
+        return bool(sent or got)
 
     def close(self):
         with self._work:

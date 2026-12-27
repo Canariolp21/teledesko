@@ -403,6 +403,8 @@ class MainWindow(QMainWindow):
         window = SessionWindow(client, bridge, info, self.config)
         window.setWindowIcon(self.windowIcon())
         window.finished.connect(self._session_over)
+        if hasattr(self.host, "pause_internet"):  # con el servicio de Windows, el puerto lo tiene él
+            window.free_port, window.use_port = self.host.pause_internet, self.host.resume_internet
         self.sessions.append(window)
         window.show_over(self)
 

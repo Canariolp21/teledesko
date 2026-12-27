@@ -25,6 +25,8 @@ ASK_TIMEOUT = 40
 RESUME_SECONDS = 60
 PROBE_SIZE = 9000
 POINTER_SECONDS = 0.02
+REPORT_SECONDS = 10
+REFINE_SECONDS = 15  # lo más que se sigue afinando una pantalla que se ha parado
 INPUT_KINDS = {"move", "button", "wheel", "key", "text", "combo", "release"}
 
 
@@ -154,6 +156,16 @@ class Host:
             return
         self._listener = Listener(self.config["id"], lambda sock: self.incoming(sock, "internet"),
                                   self.events.internet, self.config["internet_port"])
+
+    def pause_internet(self):
+        """Deja libre su puerto un momento. No lo hace si hay alguien conectado a este equipo."""
+        if self._listener and not self.session:
+            self._listener.stop()
+            self._listener = None
+
+    def resume_internet(self):
+        if not self._listener:
+            self.restart_internet()
 
     # --- autenticación ---
     def incoming(self, sock, origin):
@@ -289,7 +301,7 @@ class DesktopChanged(Exception):
 
 class Session:
     def __init__(self, host, channel):
-        self.channel, self.config = channel, host.config
+        self.host, self.channel, self.config = host, channel, host.config
         self.follow, self.type_text = host.follow, host.type_text
         self.transfers = Transfers(lambda *a: None, self._file_request, self._on_clip)
         self.on_clipboard, self.on_pointer = host.events.clipboard, host.events.pointer
@@ -305,6 +317,7 @@ class Session:
         self._resumed = queue.Queue()
         self._probe, self._probed = [], threading.Event()
         self._replies = queue.Queue(64)
+        self.meter = None  # mide la línea; solo existe si lo piden
 
     # --- ciclo de vida ---
     def run(self):
@@ -451,7 +464,7 @@ class Session:
             elif kind == "probe":
                 self._on_probe()
             elif kind == "ping":
-                self._reply(dict(t="pong", ts=msg["ts"]))
+                self._reply(dict(t="pong", ts=msg["ts"], others=self._others()))
             elif kind == "view":
                 from .video import QUALITIES
                 if msg.get("quality") in QUALITIES:
@@ -464,10 +477,22 @@ class Session:
                     self.on_clipboard("text", str(msg["text"]))
             elif kind == "list":
                 self._reply(msg)
+            elif kind == "measure":
+                if not self.meter:
+                    from .medidor import Hosted
+                    self.meter = Hosted(self._reply)
+                self.meter.message(msg)
         except ChannelError:
             raise
         except Exception as exc:
             log.warning("mensaje %.20r no aplicado: %s", kind, exc)
+
+    def _others(self):
+        """kbit/s que suben otros programas de este equipo, si quitan sitio a la sesión."""
+        if self.meter and self.meter.busy:  # sería la propia medición
+            return 0
+        listener = self.host._listener
+        return listener.others if listener else 0
 
     def _on_probe(self):
         self._probe.append(time.monotonic())
@@ -475,6 +500,8 @@ class Session:
             start, first, second = self._probe
             with self.pacer_lock:
                 self.pacer.probed(first - start, PROBE_SIZE * 8 / max(0.001, second - first), second)
+            log.info("sondeo: retardo %.0f ms, caudal %.0f kbit/s", (first - start) * 1000,
+                     PROBE_SIZE * 8 / 1000 / max(0.001, second - first))
             self._probed.set()
 
     # Las respuestas salen por otro hilo: así, ni una red atascada ni un disco lento
@@ -636,12 +663,27 @@ class Session:
         from .video import HEADER
         pacer = self.pacer
         next_time = last_change = time.monotonic()
-        refine = 0
+        refining, small = False, 0
+        told, images, sent = time.monotonic(), 0, 0
         while not self.ended and channel is self.channel and self.monitors[self.monitor] is monitor:
             now = time.monotonic()
+            if images and now - told >= REPORT_SECONDS:
+                log.info("vídeo: %.0f imágenes/s, enviados %.0f kbit/s de %.0f permitidos; retardo %.0f ms, "
+                         "cola %.0f ms; %s, %dx%d, calidad %s", images / (now - told), sent * 8 / 1000 / (now - told),
+                         rate / 1000, pacer.base * 1000, pacer.queue * 1000, encoder.codec,
+                         monitor["width"] * scale, monitor["height"] * scale, self.quality)
+                told, images, sent = now, 0, 0
             with self.pacer_lock:
+                pacer.wants = refining
                 free = pacer.can_send(now)
-                fps, rate, scale = pacer.fps, pacer.rate, pacer.scale
+                fps, rate = pacer.fps, pacer.rate
+                scale = pacer.scale(monitor["width"] * monitor["height"])
+            if self.meter and self.meter.busy:  # la imagen ocuparía la línea que se está midiendo
+                time.sleep(0.2)
+                if channel.closed:
+                    raise ChannelError("err_closed")
+                self.refresh = True
+                continue
             if not free:
                 # Se captura después de esperar: lo que se envía es siempre lo más reciente.
                 self.wake.clear()
@@ -662,11 +704,12 @@ class Session:
                 encoder.reset()
                 changed = True
             if changed:
-                last_change, refine = now, 6
-            elif refine:
-                # La pantalla se ha parado: unas imágenes más terminan de afinarla.
-                refine -= 1
-                next_time = now + 0.05
+                last_change, refining, small = now, True, 0
+            elif refining:
+                # La pantalla se ha parado: se sigue enviando hasta que se ve nítida. Con una red
+                # lenta son unos segundos; con una rápida, unas pocas imágenes.
+                fps = min(fps, 20)
+                next_time = now + 1 / fps
             else:
                 calm = now - last_change > 0.5 and now > self.active_until
                 if calm and not capturer.cheap:
@@ -676,13 +719,18 @@ class Session:
                 continue
             if capturer.last is None:
                 continue
-            data, new = encoder.encode(capturer.last, self.quality, rate, scale)
+            data, new = encoder.encode(capturer.last, self.quality, rate, scale, fps)
             if not data:
                 continue
+            # Varias imágenes seguidas casi vacías: ya no queda nada que afinar.
+            small = small + 1 if len(data) * 8 < 0.15 * rate / fps else 0
+            if not changed and (small >= 3 or now - last_change > REFINE_SECONDS):
+                refining = False
             self._seq += 1
             with self.pacer_lock:
                 pacer.sent(self._seq, len(data), time.monotonic())
             channel.send(b"V", HEADER.pack(self._seq, new) + data)
+            images, sent = images + 1, sent + len(data)
 
 
 def _keep_awake(on):

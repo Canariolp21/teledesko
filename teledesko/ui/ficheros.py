@@ -10,6 +10,7 @@ from ..i18n import tr
 from .tema import button, icon, label
 
 RETRY_MS = 3000
+CROSS = 34  # ancho de la columna con la ✕
 
 
 class Pane(QWidget):
@@ -100,17 +101,28 @@ class FilesWindow(QWidget):
         self.transfers = QTreeWidget()
         self.transfers.setRootIsDecorated(False)
         self.transfers.setHeaderHidden(True)
-        self.transfers.setColumnCount(3)
+        self.transfers.setColumnCount(4)
         self.transfers.setFixedHeight(130)
         self.transfers.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-        self.transfers.header().setStretchLastSection(True)
+        header = self.transfers.header()
+        header.setStretchLastSection(False)
+        header.setMinimumSectionSize(CROSS)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)
+        self.transfers.setColumnWidth(3, CROSS)
         self.transfers.setColumnWidth(0, 320)
         self.transfers.setColumnWidth(1, 260)
+        self.clear = button(tr("tr_clear"), "subtle", on_click=self._clear, tip=tr("tr_clear_hint"))
+        self.clear.setEnabled(False)
+        title = QHBoxLayout()
+        title.addWidget(label(tr("transfers"), "strong"), 1)
+        title.addWidget(self.clear)
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 14, 16, 16)
         root.setSpacing(10)
         root.addWidget(label(tr("files_hint"), "muted"))
         root.addLayout(panes, 1)
+        root.addLayout(title)
         root.addWidget(self.transfers)
         for pane in (self.local, self.remote):
             pane.tree.itemSelectionChanged.connect(self._selection_changed)
@@ -147,7 +159,7 @@ class FilesWindow(QWidget):
             self.local.fill({"error": exc.strerror or str(exc)})
 
     def _add(self, tid, name, arrow, target):
-        item = QTreeWidgetItem([name, "", ""])
+        item = QTreeWidgetItem([name, "", "", ""])
         item.setIcon(0, icon(arrow))
         self.transfers.insertTopLevelItem(0, item)
         bar = QProgressBar()
@@ -159,6 +171,7 @@ class FilesWindow(QWidget):
         box.setContentsMargins(8, 0, 8, 0)
         box.addWidget(bar)
         self.transfers.setItemWidget(item, 1, holder)
+        self.transfers.setItemWidget(item, 3, button("", "cross", "close", lambda: self.client.cancel(tid), tr("tr_cancel")))
         self.rows[tid] = (item, bar, target)
 
     def _send(self):
@@ -179,13 +192,26 @@ class FilesWindow(QWidget):
         if tid not in self.rows:
             return
         item, bar, target = self.rows[tid]
-        if state == "error":
+        if state != "progress":  # ya no se puede cancelar
             del self.rows[tid]
+            self.transfers.removeItemWidget(item, 3)
+            self.clear.setEnabled(True)
+        if state == "cancelled":
+            item.setText(2, tr("tr_cancelled"))
+            return
+        if state == "error":
             item.setText(2, tr("tr_error", detail=tr(detail)) if detail else tr("tr_stopped"))
             return
         bar.setValue(int(1000 * done / total) if total else 1000)
         size = QLocale().formattedDataSize
         item.setText(2, tr("tr_done") if state == "done" else f"{size(done)} / {size(total)}")
         if state == "done":
-            del self.rows[tid]
             target.load(target.folder)
+
+    def _clear(self):
+        """Quita de la lista todo lo que ya no está en curso."""
+        active = {id(item) for item, *_ in self.rows.values()}
+        for n in reversed(range(self.transfers.topLevelItemCount())):
+            if id(self.transfers.topLevelItem(n)) not in active:
+                self.transfers.takeTopLevelItem(n)
+        self.clear.setEnabled(False)

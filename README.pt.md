@@ -21,7 +21,7 @@
 
 - **Ver e controlar** outro computador, pela rede local ou pela internet.
 - **Sem montar um servidor** nem criar uma conta. Cada computador tem um ID de 9 algarismos.
-- **Transferir ficheiros** nos dois sentidos. Os envios interrompidos continuam sozinhos.
+- **Transferir ficheiros** nos dois sentidos. Os envios interrompidos continuam sozinhos, e pode cancelar qualquer um.
 - **Área de transferência partilhada.** Copie um texto ou uma imagem num computador e cole-o no outro.
 - **Teclado no ecrã** para enviar ao computador remoto combinações como Alt+Tab ou Win+R.
 - **Agenda encriptada** para as suas ligações e palavras-passe, protegida por uma palavra-passe mestra.
@@ -160,13 +160,21 @@ não os podem ler, mas veem os endereços IP, a hora e a quantidade de dados.
 Esses serviços públicos são gratuitos, têm limite de tráfego e não oferecem garantias. Os seus autores recomendam-nos para
 desenvolvimento e uso pessoal. Pode desativar as ligações pela internet nas Definições. Numa rede local não são usados.
 
+### Se a ligação estiver lenta
+
+O estado na janela de controlo fica verde, âmbar ou vermelho conforme o atraso: boa abaixo de 100 ms, má a partir de 300 ms.
+A janela de controlo avisa quando outros programas do computador remoto estão a ocupar a rede. Para saber mais, clique no ícone de
+pulso (**Medir a ligação**): em cerca de dois minutos compara a linha entre os dois computadores com o que o Teledesko demora e guarda
+um relatório sem endereços nem palavras-passe. Gasta cerca de 15 MB e contacta servidores públicos da Google e da Cloudflare, que
+veem o endereço IP de cada computador. Só se mede se o pedir.
+
 ### Portas
 
 Normalmente não é preciso alterá-las. Em **Definições > Portas** pode escolher:
 
 - **Porta na rede local** (TCP 21210), se outro programa a estiver a usar. A ligação pelo ID continua a funcionar da mesma
   forma. Pelo IP é preciso acrescentar a porta, por exemplo `192.168.1.34:5000`.
-- **Porta para a internet** (UDP, automática). Uma fixa só é útil se a abrir no router para conseguir ligação direta.
+- **Porta para a internet** (UDP, automática). Uma fixa só é útil se abrir no router essa porta e a seguinte para conseguir ligação direta. Serve em qualquer dos dois computadores, e é útil quando o outro usa dados móveis.
 
 Os computadores encontram-se na rede local por UDP 21211, que não pode ser alterada.
 

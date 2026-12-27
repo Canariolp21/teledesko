@@ -2,6 +2,22 @@
 
 **English** · [Español](CHANGELOG.es.md) · [Português](CHANGELOG.pt.md)
 
+## 1.1.5
+
+Update Teledesko on both computers: 1.1.5 does not connect to earlier versions. Your settings, ID and address book are kept.
+
+- **Cancel a file transfer.** Each file in progress has a **✕** on the right. It stops only that file and deletes the part already copied.
+- **Clear completed.** A button above the list of transfers removes finished, cancelled and failed items. It does not delete files.
+- **Notice when another program is using the network.** If the connection is slow and other programs on the remote computer are uploading data, the control window says so.
+- **Connection status in color.** The status in the control window turns green, amber or red depending on the delay: good under 100 ms, poor from 300 ms. Hover over it for an explanation.
+- **Measure the connection.** A new button in the control window finds out why a connection is slow. It compares the line between both computers with Teledesko's own delay and saves a report without addresses or passwords. For this it contacts public Google and Cloudflare servers.
+- **Sharper picture on slow connections**, such as mobile data. The available bandwidth is used better, and the picture keeps improving until text is readable.
+- **Less delay on slow or unstable networks.** Video, mouse and control messages adapt better to latency spikes and slow relays.
+- **Direct connections are easier to get.** The fixed internet port now also works on the controlling computer. Open that port and the next one on the router.
+- Hovering over "Via relay" explains what it means and what to do.
+- Fixed: on narrow screens, the **Disconnect** button was cut off in full screen. The bar now shortens its texts to fit.
+- Fixed: Teledesko kept its internet port busy after a session ended or the settings changed, so the next connection might not be direct.
+
 ## 1.1.0
 
 Update Teledesko on both computers: 1.1.0 does not connect to 1.0.0. Your settings, ID and address book are kept.

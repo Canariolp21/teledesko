@@ -17,7 +17,7 @@ FINAL = {"err_expired", "err_auth", "err_version", "err_not_found", "err_protoco
 
 class Client:
     """`events` recibe avisos desde otros hilos: waiting(), ready(info), frame(imagen),
-    latency(ms, vía), listing(datos), transfer(id, estado, hechos, total, detalle),
+    latency(ms, vía), others(kbit/s que suben otros programas de allí), listing(datos), transfer(id, estado, hechos, total, detalle),
     reconnecting(sí o no), clipboard(tipo, datos), pointer(datos), screens(pantallas), closed(código).
     """
 
@@ -28,7 +28,7 @@ class Client:
         self._cancelled = False
         self._files_wanted = threading.Event()
         self._decoder = None
-        self.info = None
+        self.info = self._meter = None
         self.other_version = ""  # la del otro equipo, si no coincide con la de este
 
     def start(self, target, password, config):
@@ -38,7 +38,7 @@ class Client:
     def _run(self, target, password, config):
         code = "err_closed"
         try:
-            self.link = open_link(target, config["id"])
+            self.link = open_link(target, config["id"], config["internet_port"])
             self.channel = client_handshake(self.link.socket, password, config.name, self.link.peer_id)
             password = None
             while not self._cancelled:
@@ -88,7 +88,7 @@ class Client:
         deadline, wait = time.monotonic() + RESUME_SECONDS, 0.3
         while time.monotonic() < deadline and not self._cancelled:
             try:
-                link = open_link(target, config["id"])
+                link = open_link(target, config["id"], config["internet_port"])
                 self.channel = attach_client(link.socket, self.channel, "resume")
                 self.link = link
                 self._decoder = None
@@ -136,6 +136,7 @@ class Client:
             self.events.screens(msg["monitors"])
         elif kind == "pong":
             self.events.latency(int((time.monotonic() - msg["ts"]) * 1000), self.link.route())
+            self.events.others(int(msg.get("others", 0)))
         elif kind == "pointer":
             self.events.pointer(msg)
         elif kind == "clip":
@@ -144,6 +145,27 @@ class Client:
             self._files_wanted.set()
         elif kind == "listing":
             self.events.listing(msg)
+        elif kind == "measure" and self._meter:
+            self._meter.inbox.put(msg)
+
+    def measure(self, port, free_port, done):
+        """Mide la línea. `done` recibe el informe, o None, en otro hilo."""
+        if self._meter:
+            return
+        from .medidor import Meter
+        self._meter = Meter(self.send, lambda: self.link.delays(), port, free_port, self.link.own_addresses())
+
+        def work():
+            report = None
+            try:
+                report = self._meter.run()
+                log.info("%s", report or "no se pudo medir: sin contacto aparte de la sesión")
+            except Exception:
+                log.exception("no se pudo medir")
+            self._meter = None
+            done(report)
+
+        threading.Thread(target=work, daemon=True).start()
 
     def _on_clip(self, data):
         self.events.clipboard(*unpack_clip(data))
@@ -205,6 +227,10 @@ class Client:
         self.transfers.request(tid, folder, name, t="get", path=remote_path)
         self._files_wanted.set()
         return tid
+
+    def cancel(self, tid):
+        self.transfers.cancel(tid)
+        self._files_wanted.set()  # si justo no había conexión, hay que abrirla para avisar al otro equipo
 
     def screenshot(self, folder, name):
         tid = next(self._ids)

@@ -22,7 +22,7 @@
 
 - **Ver y controlar** otro equipo, por la red local o por internet.
 - **Sin montar un servidor** ni crear una cuenta. Cada equipo tiene un ID de 9 cifras.
-- **Transferir ficheros** en los dos sentidos. Los envíos interrumpidos continúan solos.
+- **Transferir ficheros** en los dos sentidos. Los envíos interrumpidos continúan solos, y puedes cancelar cualquiera.
 - **Portapapeles compartido.** Copia un texto o una imagen en un equipo y pégalo en el otro.
 - **Teclado en pantalla** para enviar al equipo remoto combinaciones como Alt+Tab o Win+R.
 - **Agenda cifrada** para tus conexiones y sus contraseñas, protegida con una contraseña maestra.
@@ -161,13 +161,21 @@ leerlos, pero sí ven las direcciones IP, la hora y la cantidad de datos.
 Esos servicios públicos son gratuitos, tienen límite de tráfico y no ofrecen garantías. Sus autores los recomiendan para
 desarrollo y uso personal. Puedes desactivar las conexiones por internet en Ajustes. En una red local no se usan.
 
+### Si la conexión va lenta
+
+El estado de la ventana de control se ve verde, ámbar o rojo según el retardo: bien por debajo de 100 ms, mal desde 300 ms.
+La ventana de control avisa cuando otros programas del equipo remoto están ocupando la red. Para saber más, pulsa el icono de pulso
+(**Medir la conexión**): en unos dos minutos compara la línea entre los dos equipos con lo que tarda Teledesko y guarda un informe
+sin direcciones ni contraseñas. Gasta unos 15 MB y contacta con servidores públicos de Google y Cloudflare, que ven la dirección IP
+de cada equipo. Solo se mide si tú lo pides.
+
 ### Puertos
 
 Normalmente no hay que cambiarlos. En **Ajustes > Puertos** puedes elegir:
 
 - **Puerto en la red local** (TCP 21210), si otro programa lo está usando. Conectarse por ID sigue funcionando igual. Por IP
   hay que añadir el puerto, por ejemplo `192.168.1.34:5000`.
-- **Puerto para internet** (UDP, automático). Uno fijo solo sirve si lo abres en tu router para conseguir conexión directa.
+- **Puerto para internet** (UDP, automático). Uno fijo solo sirve si abres en tu router ese puerto y el siguiente para conseguir conexión directa. Vale en cualquiera de los dos equipos, y es útil cuando el otro usa datos móviles.
 
 Los equipos se encuentran en la red local por UDP 21211, que no se puede cambiar.
 

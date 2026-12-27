@@ -21,7 +21,7 @@
 
 - **View and control** another computer, over the local network or the internet.
 - **No server to set up** and no account. Each computer has a 9-digit ID.
-- **Transfer files** in both directions. Interrupted transfers resume on their own.
+- **Transfer files** in both directions. Interrupted transfers resume on their own, and you can cancel any of them.
 - **Shared clipboard.** Copy text or an image on one computer and paste it on the other.
 - **On-screen keyboard** to send shortcuts such as Alt+Tab or Win+R to the remote computer.
 - **Encrypted address book** for your connections and their passwords, protected by a master password.
@@ -160,13 +160,21 @@ read it, but they do see IP addresses, times and the amount of data.
 Those public services are free, rate-limited and offered without guarantees. Their authors recommend them for development
 and personal use. You can turn off internet connections in Settings. On a local network nothing goes through them.
 
+### If the connection is slow
+
+The status in the control window is green, amber or red depending on the delay: good under 100 ms, poor from 300 ms.
+The control window warns you when other programs on the remote computer are taking up the network. To find out more, click the pulse
+icon (**Measure the connection**): in about two minutes it compares the line between both computers with Teledesko's own delay and
+saves a report without addresses or passwords. It uses about 15 MB and contacts public Google and Cloudflare servers, which see
+the IP address of each computer. Nothing is measured unless you ask for it.
+
 ### Ports
 
 You normally don't need to change them. In **Settings > Ports** you can choose:
 
 - **Local network port** (TCP 21210), if another program is using it. Connecting by ID keeps working as before. Connecting by
   IP needs the port too, for example `192.168.1.34:5000`.
-- **Internet port** (UDP, automatic). A fixed one is only useful if you open it on your router to get a direct connection.
+- **Internet port** (UDP, automatic). A fixed one is only useful if you open that port and the next one on your router to get a direct connection. It works on either computer, and helps when the other one uses mobile data.
 
 Computers find each other on the local network through UDP 21211, which cannot be changed.
 

@@ -2,6 +2,22 @@
 
 [English](CHANGELOG.md) · **Español** · [Português](CHANGELOG.pt.md)
 
+## 1.1.5
+
+Actualiza Teledesko en los dos equipos: la 1.1.5 no se conecta con versiones anteriores. Se conservan tus ajustes, tu ID y la agenda.
+
+- **Cancelar una transferencia de ficheros.** Cada fichero en curso tiene una **✕** a la derecha. Detiene solo ese fichero y borra la parte ya copiada.
+- **Limpiar completados.** Un botón encima de la lista de transferencias quita las terminadas, canceladas y con error. No borra ficheros.
+- **Aviso si otro programa ocupa la red.** Si la conexión va lenta y otros programas del equipo remoto están subiendo datos, la ventana de control lo dice.
+- **Estado de la conexión en color.** El estado de la ventana de control se pone verde, ámbar o rojo según el retardo: bien por debajo de 100 ms, mal desde 300 ms. Al pasar el ratón se explica.
+- **Medir la conexión.** Un botón nuevo en la ventana de control averigua por qué una conexión va lenta. Compara la línea entre los dos equipos con lo que tarda Teledesko y guarda un informe sin direcciones ni contraseñas. Para ello contacta con servidores públicos de Google y Cloudflare.
+- **Más nitidez con conexiones lentas**, como los datos móviles. Se aprovecha mejor el caudal disponible, y la imagen se sigue afinando hasta que el texto se lee.
+- **Menos retardo en redes lentas o inestables.** El vídeo, el ratón y los mensajes de control se adaptan mejor a los picos de retardo y a los repetidores lentos.
+- **Más fácil conseguir conexión directa.** El puerto fijo para internet sirve ahora también en el equipo que controla. Abre en el router ese puerto y el siguiente.
+- Al pasar el ratón por «Por repetidor» se explica qué significa y qué hacer.
+- Corregido: en pantallas estrechas, el botón **Desconectar** salía cortado a pantalla completa. Ahora la barra acorta sus textos para que quepa.
+- Corregido: Teledesko mantenía ocupado su puerto de internet al terminar una sesión o cambiar los ajustes, y la conexión siguiente podía no ser directa.
+
 ## 1.1.0
 
 Actualiza Teledesko en los dos equipos: la 1.1.0 no se conecta con la 1.0.0. Se conservan tus ajustes, tu ID y la agenda.

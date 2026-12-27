@@ -2,6 +2,22 @@
 
 [English](CHANGELOG.md) · [Español](CHANGELOG.es.md) · **Português**
 
+## 1.1.5
+
+Atualize o Teledesko nos dois computadores: a 1.1.5 não se liga a versões anteriores. As suas definições, o ID e a agenda são mantidos.
+
+- **Cancelar uma transferência de ficheiros.** Cada ficheiro em curso tem um **✕** à direita. Para apenas esse ficheiro e apaga a parte já copiada.
+- **Limpar concluídas.** Um botão por cima da lista de transferências retira as concluídas, canceladas e com erro. Não apaga ficheiros.
+- **Aviso se outro programa ocupar a rede.** Se a ligação estiver lenta e outros programas do computador remoto estiverem a enviar dados, a janela de controlo avisa.
+- **Estado da ligação a cores.** O estado na janela de controlo fica verde, âmbar ou vermelho conforme o atraso: boa abaixo de 100 ms, má a partir de 300 ms. Ao passar o rato, aparece uma explicação.
+- **Medir a ligação.** Um novo botão na janela de controlo descobre porque é que uma ligação está lenta. Compara a linha entre os dois computadores com o que o Teledesko demora e guarda um relatório sem endereços nem palavras-passe. Para isso contacta servidores públicos da Google e da Cloudflare.
+- **Mais nitidez em ligações lentas**, como os dados móveis. O débito disponível é mais bem aproveitado e a imagem continua a melhorar até o texto se conseguir ler.
+- **Menos atraso em redes lentas ou instáveis.** O vídeo, o rato e as mensagens de controlo adaptam-se melhor aos picos de atraso e aos retransmissores lentos.
+- **Mais fácil conseguir ligação direta.** A porta fixa para a internet serve agora também no computador que controla. Abra no router essa porta e a seguinte.
+- Ao passar o rato por «Por repetidor» explica-se o que significa e o que fazer.
+- Corrigido: em ecrãs estreitos, o botão **Desligar** aparecia cortado em ecrã inteiro. Agora a barra encurta os seus textos para caber.
+- Corrigido: o Teledesko mantinha ocupada a sua porta de internet ao terminar uma sessão ou mudar as definições, e a ligação seguinte podia não ser direta.
+
 ## 1.1.0
 
 Atualize o Teledesko nos dois computadores: a 1.1.0 não se liga à 1.0.0. As suas definições, o ID e a agenda são mantidos.

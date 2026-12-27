@@ -34,6 +34,8 @@ class ClientBridge(QObject):
     sig_clipboard = Signal(str, object)
     sig_pointer = Signal(object)
     sig_screens = Signal(object)
+    sig_measured = Signal(object)
+    sig_others = Signal(int)
 
     def waiting(self): self.sig_waiting.emit()
     def ready(self, info): self.sig_ready.emit(info)
@@ -41,6 +43,8 @@ class ClientBridge(QObject):
     def listing(self, data): self.sig_listing.emit(data)
     def closed(self, code): self.sig_closed.emit(code)
     def pointer(self, data): self.sig_pointer.emit(data)
+    def others(self, rate): self.sig_others.emit(rate)
+    def measured(self, report): self.sig_measured.emit(report)
     def screens(self, monitors): self.sig_screens.emit(monitors)
     def clipboard(self, kind, data): self.sig_clipboard.emit(kind, data)
 

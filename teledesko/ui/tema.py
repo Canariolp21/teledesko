@@ -15,12 +15,14 @@ LIGHT = dict(bg="#f3f3f3", layer="#f9f9f9", card="#ffffff", border="#e5e5e5", te
              muted="#5f5f5f", accent="#005fb8", accent_hover="#1a6fbf", accent_press="#3380c6",
              on_accent="#ffffff", control="#fdfdfd", control_hover="#f5f5f5", control_press="#ededed",
              stroke="#d1d1d1", bottom="#8a8a8a", nav="#e9e9e9", danger="#c42b1c", ok="#0f7b0f",
-             warn="#9d5d00", error_bg="#fde7e9", info_bg="#eef4fb")
+             warn="#9d5d00", error_bg="#fde7e9", info_bg="#eef4fb",
+             light_good="#16a34a", light_fair="#f59e0b", light_bad="#dc2626")
 DARK = dict(bg="#202020", layer="#272727", card="#2d2d2d", border="#1d1d1d", text="#ffffff",
             muted="#c5c5c5", accent="#60cdff", accent_hover="#5abce9", accent_press="#52a9d1",
             on_accent="#000000", control="#373737", control_hover="#3d3d3d", control_press="#323232",
             stroke="#454545", bottom="#9a9a9a", nav="#2f2f2f", danger="#ff99a4", ok="#6ccb5f",
-            warn="#fce100", error_bg="#442726", info_bg="#2a3640")
+            warn="#fce100", error_bg="#442726", info_bg="#2a3640",
+            light_good="#22c55e", light_fair="#fbbf24", light_bad="#ff4d4d")
 C = dict(LIGHT)
 
 ICONS = {
@@ -38,6 +40,7 @@ ICONS = {
     "file": "M6 3h8l4 4v14H6zM14 3v4h4",
     "keys": "M2 6h20v12H2zM6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10",
     "full": "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
+    "pulse": "M3 12h4l3-8 4 16 3-8h4",
     "zoom": "M4 4h16v16H4zM9 9v6M15 9v6M12 10v.01M12 14v.01",
     "close": "M6 6l12 12M18 6 6 18",
     "right": "M4 12h15M13 6l6 6-6 6",
@@ -111,6 +114,9 @@ QPushButton#subtle:hover, QPushButton#subtle:checked { background: $nav; }
 QPushButton#subtle:focus { border: 1px solid $bottom; padding: 5px 12px; }
 QPushButton#subtle::menu-indicator { image: none; }
 QPushButton#subtle[on="true"] { background: $accent; color: $on_accent; }
+QPushButton#cross { background: transparent; border: 1px solid transparent; padding: 0; min-height: 24px; max-height: 24px; }
+QPushButton#cross:hover { background: $error_bg; }
+QPushButton#cross:focus { border: 1px solid $bottom; padding: 0; }
 #keyboard { background: $layer; border-top: 1px solid $border; }
 QPushButton#key { padding: 0 6px; min-height: 30px; }
 QPushButton#key:checked { background: $accent; color: $on_accent; border-color: $accent; }

@@ -3,10 +3,12 @@ import shutil
 import sys
 import time
 from collections import deque
+from html import escape
 from pathlib import Path
+from statistics import median_high
 from tempfile import TemporaryDirectory
 
-from PySide6.QtCore import QEvent, QPointF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QPointF, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QImage, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QScrollArea,
                                QVBoxLayout, QWidget)
@@ -30,6 +32,9 @@ SPECIAL = {
 }
 MOUSE = {Qt.MouseButton.LeftButton: "left", Qt.MouseButton.RightButton: "right",
          Qt.MouseButton.MiddleButton: "middle"}
+FAIR_MS, SLOW_MS = 100, 300  # desde qué retardo la conexión va justa y desde cuál va mal
+MIN_WIDTH = 820  # de la ventana; la barra se adapta
+BUSY_SECONDS = 15  # cuándo se avisa de que otros programas ocupan la red
 S = Qt.CursorShape
 SHAPES = {"text": S.IBeamCursor, "wait": S.WaitCursor, "busy": S.BusyCursor, "cross": S.CrossCursor,
           "hand": S.PointingHandCursor, "forbidden": S.ForbiddenCursor, "size_all": S.SizeAllCursor,
@@ -113,6 +118,9 @@ class Canvas(Viewer):
         area = self.area()
         return dict(x=round(min(1, max(0, (position.x() - area.x()) / area.width())), 5),
                     y=round(min(1, max(0, (position.y() - area.y()) / area.height())), 5))
+
+    def set_move_interval(self, ms):
+        self._timer.setInterval(ms)
 
     def _flush_move(self):
         if self._pending:
@@ -203,9 +211,38 @@ class Canvas(Viewer):
         super().focusOutEvent(event)
 
 
+class Health:
+    """Cómo va la conexión, según el retardo: «good», «fair» o «bad». Los fps no cuentan: con la pantalla quieta bajan solos.
+    Un pico suelto no la cambia, y para mejorar hay que bajar claramente del límite: así no parpadea."""
+    LEVELS, SILENCE = ("good", "fair", "bad"), 5  # las respuestas llegan cada 2 s
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self._recent, self._last, self._level = deque(maxlen=3), None, None
+
+    def add(self, ms, now):
+        self._recent.append(ms)
+        self._last = now
+        delay = median_high(self._recent)
+        level = (delay >= FAIR_MS) + (delay >= SLOW_MS)
+        if self._level is not None and level < self._level:
+            level = (delay >= FAIR_MS * 0.85) + (delay >= SLOW_MS * 0.85)
+            level = min(level, self._level)
+        self._level = level
+
+    def level(self, now):
+        if self._level is None:
+            return None
+        return "bad" if now - self._last > self.SILENCE else self.LEVELS[self._level]
+
+
 class SessionWindow(QWidget):
     finished = Signal(object, str)
     _was_maximized = False
+    # Para medir la línea hace falta el puerto fijo, que suele estar esperando conexiones.
+    free_port = use_port = staticmethod(lambda: None)
 
     def __init__(self, client, bridge, info, config):
         super().__init__()
@@ -213,7 +250,7 @@ class SessionWindow(QWidget):
         self.files = self.keyboard = None
         self.shots, self.frames, self.monitor = {}, deque(maxlen=90), 0
         self.shot_folder = pictures()  # donde se propone guardar las capturas
-        self.latency = None
+        self.latency, self.health = None, Health()
         self.setObjectName("root")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setWindowTitle(f"{info['peer']['name']} · Teledesko")
@@ -237,6 +274,8 @@ class SessionWindow(QWidget):
         root.addLayout(self._toolbar())
         self._build_notice()
         root.addWidget(self.notice)
+        self._build_busy()
+        root.addWidget(self.busy)
         root.addWidget(self.scroll, 1)
         self.root = root
 
@@ -249,6 +288,8 @@ class SessionWindow(QWidget):
         bridge.sig_clipboard.connect(self.clip.apply)
         bridge.sig_pointer.connect(self.canvas.remote_pointer)
         bridge.sig_screens.connect(self._screens_changed)
+        bridge.sig_measured.connect(self._measured)
+        bridge.sig_others.connect(self._others)
         self.bridge = bridge
         self._stats = QTimer(self, interval=1000)
         self._stats.timeout.connect(self._show_stats)
@@ -279,7 +320,7 @@ class SessionWindow(QWidget):
         self.canvas.setFocus()
 
     def _toolbar(self):
-        bar = QHBoxLayout()
+        self.bar = bar = QHBoxLayout()
         bar.setContentsMargins(8, 6, 8, 6)
         bar.setSpacing(4)
         self.shot_button = button(tr("screenshot"), "subtle", "camera", self.take_screenshot)
@@ -289,7 +330,9 @@ class SessionWindow(QWidget):
         self.keys = keys = button(tr("keys"), "subtle", "keys", self._toggle_keyboard)
         keys.setCheckable(True)
         keys.setEnabled(self.info["control"])
-        for widget in (self.shot_button, files, keys):
+        self.named = [(widget, widget.text()) for widget in (self.shot_button, files, keys)]
+        for widget, text in self.named:
+            widget.setAccessibleName(text)
             bar.addWidget(widget)
         bar.addSpacing(8)
         self.screens = QComboBox(self)
@@ -307,14 +350,39 @@ class SessionWindow(QWidget):
         self.full = button("", "subtle", "full", lambda: self.set_full(not self.isFullScreen()))
         self.full.setToolTip(tr("fullscreen_tip"))
         self.full.setAccessibleName(tr("fullscreen"))
+        self.pulse = button("", "subtle", "pulse", self.measure, tr("measure"))
+        bar.addWidget(self.pulse)
         bar.addWidget(self.zoom)
         bar.addWidget(self.full)
         bar.addStretch(1)
-        self.status = label("", "muted")
+        self.status, self._states, self._widths = label("", "muted"), ["", ""], [0, 0]
+        self.status.setTextFormat(Qt.TextFormat.RichText)
+        self.status.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         bar.addWidget(self.status)
         bar.addSpacing(8)
         bar.addWidget(button(tr("disconnect"), "danger", "close", self.close))
         return bar
+
+    def _fit(self):
+        """Si la barra no cabe, se van quitando textos: los de las herramientas, el de
+        pantalla completa y, al final, los detalles del estado. Lo que se quita sale al pasar el ratón."""
+        full = tr("full_exit") if self.isFullScreen() else ""
+        # Sin esto, Qt no deja estrechar la ventana por debajo de la barra entera.
+        self.setMinimumWidth(MIN_WIDTH)
+        for names, exit_text, brief in ((True, full, 0), (False, full, 0), (False, "", 0), (False, "", 1)):
+            for widget, text in self.named:
+                widget.setText(text if names else "")
+                widget.setToolTip("" if names else text)
+            self.full.setText(exit_text)
+            self.status.setText(self._states[brief])
+            self.status.setMinimumWidth(self._widths[brief])
+            self.bar.invalidate()
+            if self.bar.sizeHint().width() <= self.width():
+                break
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit()
 
     def _build_notice(self):
         self.notice = QFrame()
@@ -327,6 +395,36 @@ class SessionWindow(QWidget):
         row.addWidget(self.notice_open)
         row.addWidget(button("", "subtle", "close", self.notice.hide, tr("cancel")))
         self.notice.hide()
+
+    # --- aviso de que otros programas ocupan la subida del equipo remoto ---
+    def _build_busy(self):
+        self.busy = QFrame()
+        self.busy.setObjectName("info")
+        row = QHBoxLayout(self.busy)
+        row.setContentsMargins(12, 6, 6, 6)
+        self.busy_text = label("", wrap=True)
+        row.addWidget(self.busy_text, 1)
+        row.addWidget(button("", "subtle", "close", self._dismiss_busy, tr("cancel")))
+        self.busy.hide()
+        self._busy_off, self._busy_since = False, None
+
+    def _dismiss_busy(self):
+        self._busy_off = True  # no se repite en esta sesión
+        self.busy.hide()
+
+    def _others(self, rate):
+        """Avisa si va lenta y hay otros subiendo. Ha de durar un rato, para no aparecer y desaparecer."""
+        now, on = time.monotonic(), bool(rate) and (self.latency or 0) >= SLOW_MS
+        if on:
+            self.busy_text.setText(tr("busy_upload", rate=rate)
+                                   + (tr("busy_windows") if self.info.get("os") == "Windows" else ""))
+        if self._busy_off or on == self.busy.isVisibleTo(self):
+            self._busy_since = None
+        elif self._busy_since is None:
+            self._busy_since = now
+        elif now - self._busy_since >= BUSY_SECONDS:
+            self.busy.setVisible(on)
+            self._busy_since = None
 
     def tell(self, text, path=None, seconds=0):
         self._shot_path = path
@@ -355,6 +453,7 @@ class SessionWindow(QWidget):
         self.cover.setVisible(on)
         self.cover.raise_()
         self.latency = None
+        self.health.reset()
         if not on:
             # El otro equipo recuerda la sesión, pero no si se cambió algo durante el corte.
             self.client.send(t="view", quality=self.config["quality"], monitor=self.monitor)
@@ -362,6 +461,9 @@ class SessionWindow(QWidget):
 
     def _set_latency(self, ms, route):
         self.latency, self.info["route"] = ms, route
+        self.health.add(ms, time.monotonic())
+        # Con mucho retardo, cada movimiento del ratón llena un poco más el camino: se envían menos.
+        self.canvas.set_move_interval(min(100, max(8, ms // 15)))
 
     def _show_stats(self):
         now = time.monotonic()
@@ -371,7 +473,30 @@ class SessionWindow(QWidget):
         if self.latency is not None:
             parts.append(f"{self.latency} ms")
         parts.append(f"{sum(now - t < 1 for t in self.frames)} fps")
-        self.status.setText("  ·  ".join(parts))
+        level, tips = self.health.level(now), ["  ·  ".join(parts)]
+        if level:
+            tips.append(tr("health_" + level, fair=FAIR_MS, bad=SLOW_MS))
+        if self.info["route"] == "relay":
+            tips.append(tr("route_relay_hint"))
+        self.status.setToolTip("\n\n".join(tips))
+        self.status.setAccessibleDescription(" ".join(tips))
+        delay = f"{self.latency} ms" if self.latency is not None else parts[0]
+        self._states = [self._colored(text, level) for text in (tips[0], delay)]
+        for n, text in enumerate(self._states):
+            self.status.setMinimumWidth(0)
+            self.status.setText(text)
+            # Solo crece: si la barra cambiara con cada cifra, los botones bailarían.
+            self._widths[n] = max(self._widths[n], self.status.sizeHint().width())
+        self._fit()
+
+    @staticmethod
+    def _colored(text, level):
+        text = escape(text).replace("  ", "&nbsp;&nbsp;")
+        if not level:
+            return text
+        color = C[{"good": "ok", "fair": "warn", "bad": "danger"}[level]]
+        return (f'<span style="color:{C["light_" + level]}; font-size:16px">●</span>&nbsp;'
+                f'<span style="color:{color}">{text}</span>')
 
     def _transfer(self, tid, state, done, total, detail):
         if tid in self.shots:
@@ -434,6 +559,45 @@ class SessionWindow(QWidget):
         self.files.raise_()
         self.files.activateWindow()
 
+    # --- medición de la línea ---
+    def measure(self):
+        from ..medidor import TOTAL_SECONDS
+        from .agenda import Dialog
+        dialog = Dialog(self, tr("measure"), tr("measure_ask", minutes=round(TOTAL_SECONDS / 60 + 0.5)), tr("measure_start"))
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.accepted.connect(lambda: self._measure(TOTAL_SECONDS + 15))
+        dialog.open()
+
+    def _measure(self, seconds):
+        self.pulse.setEnabled(False)
+        self.canvas.enabled = False  # mover el ratón también ocuparía la línea
+        self._measure_end = time.monotonic() + seconds
+        self._countdown = QTimer(self, interval=1000)
+        self._countdown.timeout.connect(self._show_countdown)
+        self._countdown.start()
+        self._show_countdown()
+        self.client.measure(self.config["internet_port"], self.free_port, self.bridge.measured)
+
+    def _show_countdown(self):
+        self.tell(tr("measuring", left=max(1, round(self._measure_end - time.monotonic()))))
+
+    def _measured(self, report):
+        self._countdown.stop()
+        self.use_port()
+        self.pulse.setEnabled(True)
+        self.canvas.enabled = self.info["control"]
+        if not report:
+            self.tell(tr("measure_failed"))
+            return
+        folder = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation) or str(Path.home())
+        path = Path(folder) / f"Teledesko {time.strftime('%Y-%m-%d %H.%M.%S')}.txt"
+        try:
+            path.write_text(report, encoding="utf-8-sig")
+        except OSError:
+            self.tell(tr("measure_unsaved", path=path))
+        else:
+            self.tell(tr("measured", path=path), str(path))
+
     def _fill_screens(self):
         count = len(self.info["monitors"])
         self.monitor = max(0, min(self.monitor, count - 1))
@@ -480,11 +644,11 @@ class SessionWindow(QWidget):
         if event.type() == QEvent.Type.WindowStateChange:
             # El botón dice siempre cómo salir, también si la ventana ha cambiado por otro medio.
             on = self.isFullScreen()
-            self.full.setText(tr("full_exit") if on else "")
             self.full.setIcon(icon("full", C["on_accent"] if on else None))
             self.full.setProperty("on", on)
             self.full.style().unpolish(self.full)
             self.full.style().polish(self.full)
+            self._fit()
 
     def _toggle_keyboard(self):
         if self.keyboard is None:
@@ -506,4 +670,5 @@ class SessionWindow(QWidget):
             dialog.reject()
         self.clip.stop()
         self.client.close()
+        self.use_port()
         super().closeEvent(event)
