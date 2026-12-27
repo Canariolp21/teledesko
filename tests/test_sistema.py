@@ -516,11 +516,20 @@ def test_desconectar_siempre_cabe(monkeypatch, language, full):
     window.bridge.sig_latency.emit(2092, "relay")
     window._show_stats()
     leave = next(b for b in window.findChildren(QPushButton) if b.objectName() == "danger")
-    for width in (1600, 1093, 911, 853, 1600):
+
+    def fit(width):
         window.resize(width, 500)
         app.processEvents()
-        assert window.width() == width and window.bar.sizeHint().width() <= width
-        assert leave.mapTo(window, leave.rect().topRight()).x() < width
+        assert window.width() == width and leave.mapTo(window, leave.rect().topRight()).x() < width
+        return window.bar.sizeHint().width()
+    # Lo que ocupan los textos depende de las fuentes del equipo: los anchos se prueban a partir de lo que pide aquí la barra.
+    whole = fit(5000)
+    assert window.keys.text() and bool(window.full.text()) == full
+    least = fit(window.minimumWidth())
+    assert not window.keys.text() and not window.full.text() and least < whole
+    for width in {whole, whole - 1, (whole + least) // 2, max(least, window.minimumWidth())}:
+        assert fit(width) <= width
+        assert bool(window.keys.text()) == (width == whole)
         assert window.keys.text() or window.keys.toolTip()
-    assert window.keys.text()  # al volver a haber sitio, vuelven los nombres
+    assert fit(whole) == whole and window.keys.text()  # al volver a haber sitio, vuelven los nombres
     window.close()
