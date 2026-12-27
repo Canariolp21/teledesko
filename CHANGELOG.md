@@ -11,6 +11,8 @@ Update Teledesko on both computers: 1.1.5 does not connect to earlier versions. 
 - **Notice when another program is using the network.** If the connection is slow and other programs on the remote computer are uploading data, the control window says so.
 - **Connection status in color.** The status in the control window turns green, amber or red depending on the delay: good under 100 ms, poor from 300 ms. Hover over it for an explanation.
 - **Measure the connection.** A new button in the control window finds out why a connection is slow. It compares the line between both computers with Teledesko's own delay and saves a report without addresses or passwords. For this it contacts public Google and Cloudflare servers.
+- **Administrator windows.** If the program in front on the remote computer is running as administrator (Task Manager, Resource Monitor), the control window explains why it does not respond and has a button to show the desktop. On the remote computer, **Allow** in the Teledesko notice asks Windows for permission, and the session continues with those programs under control.
+- **Notice while waiting for permission.** While Windows asks for administrator permission on the remote computer, the control window says it is waiting for the other person to answer.
 - **Sharper picture on slow connections**, such as mobile data. The available bandwidth is used better, and the picture keeps improving until text is readable.
 - **Less delay on slow or unstable networks.** Video, mouse and control messages adapt better to latency spikes and slow relays.
 - **Direct connections are easier to get.** The fixed internet port now also works on the controlling computer. Open that port and the next one on the router.

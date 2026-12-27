@@ -276,6 +276,9 @@ class SessionWindow(QWidget):
         root.addWidget(self.notice)
         self._build_busy()
         root.addWidget(self.busy)
+        self._build_blocked()
+        root.addWidget(self.blocked)
+        root.addWidget(self.asking)
         root.addWidget(self.scroll, 1)
         self.root = root
 
@@ -290,6 +293,9 @@ class SessionWindow(QWidget):
         bridge.sig_screens.connect(self._screens_changed)
         bridge.sig_measured.connect(self._measured)
         bridge.sig_others.connect(self._others)
+        bridge.sig_blocked.connect(self.blocked.setVisible)
+        bridge.sig_asking.connect(self._ask)
+        bridge.sig_raising.connect(self._raise)
         self.bridge = bridge
         self._stats = QTimer(self, interval=1000)
         self._stats.timeout.connect(self._show_stats)
@@ -426,6 +432,41 @@ class SessionWindow(QWidget):
             self.busy.setVisible(on)
             self._busy_since = None
 
+    # --- aviso de que Windows no deja controlar el programa que está delante ---
+    def _build_blocked(self):
+        self.blocked = QFrame()
+        self.blocked.setObjectName("info")
+        row = QHBoxLayout(self.blocked)
+        row.setContentsMargins(12, 6, 6, 6)
+        row.addWidget(label(tr("blocked"), wrap=True), 1)
+        row.addWidget(button(tr("key_desktop"), "subtle", on_click=self._show_desktop))
+        row.addWidget(button("", "subtle", "close", self.blocked.hide, tr("cancel")))
+        self.blocked.hide()
+        # Mientras Windows pregunta allí si da permisos: la imagen puede quedarse parada.
+        self.asking = QFrame()
+        self.asking.setObjectName("info")
+        row = QHBoxLayout(self.asking)
+        row.setContentsMargins(12, 9, 12, 9)
+        self.asking_text = label("", wrap=True)
+        row.addWidget(self.asking_text, 1)
+        self.asking.hide()
+        self._raising = False
+
+    def _ask(self, on):
+        if not self._raising:
+            self.asking_text.setText(tr("asking"))
+            self.asking.setVisible(on)
+
+    def _raise(self, on):
+        """Allí se han dado los permisos: Teledesko se abre otra vez con ellos y la sesión se corta un momento."""
+        self._raising = on
+        self.asking_text.setText(tr("raising"))
+        self.asking.setVisible(on)
+
+    def _show_desktop(self):
+        self.client.send(t="combo", keys=["cmd", "d"])
+        self.canvas.setFocus()
+
     def tell(self, text, path=None, seconds=0):
         self._shot_path = path
         self.notice_text.setText(text)
@@ -449,12 +490,17 @@ class SessionWindow(QWidget):
 
     def _reconnecting(self, on):
         self.canvas.enabled = self.info["control"] and not on
+        self.cover.setText(tr("raising" if self._raising else "reconnecting"))
         self.cover.setGeometry(self.canvas.rect())
         self.cover.setVisible(on)
         self.cover.raise_()
         self.latency = None
         self.health.reset()
+        if on:
+            self.blocked.hide()  # si sigue igual, el otro equipo lo repite al volver
+            self.asking.hide()
         if not on:
+            self._raising = False
             # El otro equipo recuerda la sesión, pero no si se cambió algo durante el corte.
             self.client.send(t="view", quality=self.config["quality"], monitor=self.monitor)
         self._show_stats()

@@ -145,6 +145,8 @@ Para todo lo demás, consulta el [manual de usuario](docs/manual/teledesko-manua
 - El servicio de Windows funciona con todos los permisos del sistema. Por eso exige una contraseña fija, solo se ejecuta desde una copia
   en Archivos de programa, y cambiar quién puede entrar pide permiso de administrador. Los ficheros se transfieren con los permisos de la
   persona que ha iniciado sesión, y se rechazan si no hay nadie.
+- **Dar permiso**, en el aviso de la sesión, da a Teledesko permisos de administrador hasta que se cierra. Mientras tanto, quien se conecte
+  también los tiene, incluso para los ficheros. Para quitarlos, sal de Teledesko y vuelve a abrirlo.
 - Solo quien se conecta puede iniciar una transferencia de ficheros, en los dos sentidos. Si la permites, quien se conecte puede acceder a todos los ficheros de tu usuario.
 
 > [!CAUTION]
@@ -154,12 +156,34 @@ Para todo lo demás, consulta el [manual de usuario](docs/manual/teledesko-manua
 
 ## Cómo funciona la conexión por internet
 
-Teledesko usa la biblioteca libre [iroh](https://iroh.computer) para encontrar el otro equipo y abrir un camino directo entre
-los dos routers. Cuando la red no lo permite, los datos cifrados pasan por los repetidores públicos de iroh. No pueden
-leerlos, pero sí ven las direcciones IP, la hora y la cantidad de datos.
+En casa o en el trabajo, varios aparatos comparten la conexión a internet detrás de un router, que no deja entrar llamadas de fuera.
+Por eso dos equipos no pueden llamarse sin más: algo tiene que ponerlos en contacto. Para eso Teledesko usa la biblioteca libre
+[iroh](https://iroh.computer), y así no tienes que montar un servidor.
 
-Esos servicios públicos son gratuitos, tienen límite de tráfico y no ofrecen garantías. Sus autores los recomiendan para
-desarrollo y uso personal. Puedes desactivar las conexiones por internet en Ajustes. En una red local no se usan.
+1. **Estar localizable.** Mientras Teledesko está abierto, mantiene el contacto con uno de los repetidores de iroh, que son servidores
+   en internet, y el servicio de búsqueda de iroh anota cómo llegar a él. No figura con tu nombre, sino con una clave calculada a partir del ID.
+2. **Encontrar el otro equipo.** Al escribir un ID, Teledesko lo busca primero en tu red local. Si no está, calcula esa misma clave y
+   pregunta a iroh cómo llegar.
+3. **Abrir un camino directo.** El repetidor pone en contacto a los dos equipos, y cada uno averigua con qué dirección sale el otro a
+   internet. Entonces se llaman a la vez: cada router toma la llamada del otro por la respuesta a la suya y la deja pasar.
+4. **Si no hay camino directo**, como en algunas redes de empresa o de móvil, el repetidor hace llegar los datos. Va más lento. Según los
+   autores de iroh, unas 9 de cada 10 conexiones son directas.
+
+La ventana de control dice qué camino se está usando:
+
+| Estado | Por dónde van la pantalla y los ficheros |
+|---|---|
+| **Red local** | De un equipo a otro, dentro de tu red |
+| **Directa** | De un equipo a otro, por internet. Los servidores solo han ayudado a encontrarse |
+| **Por repetidor** | A través de un repetidor de iroh, cifrados |
+
+Que te encuentren no significa que puedan entrar: hace falta la contraseña. Los repetidores no pueden leer la pantalla, las teclas ni los
+ficheros, porque solo los dos equipos tienen las claves del cifrado, pero sí ven las direcciones IP, la hora y la cantidad de datos. Si
+conoces STUN y TURN, estos servicios cumplen la misma función.
+
+Los servidores son de [n0](https://n0.computer), la empresa que hace iroh. Son gratuitos, tienen límite de tráfico y no ofrecen garantías, y sus
+autores los recomiendan para desarrollo y uso personal. Si se cayeran, podrían fallar las conexiones nuevas por internet, pero la red
+local seguiría funcionando. Puedes desactivar las conexiones por internet en Ajustes.
 
 ### Si la conexión va lenta
 
@@ -181,7 +205,7 @@ Los equipos se encuentran en la red local por UDP 21211, que no se puede cambiar
 
 ## Límites conocidos
 
-- Sin el servicio de Windows, no se ven ni se controlan los avisos de administrador (UAC), la pantalla de bloqueo ni las ventanas abiertas como administrador.
+- Sin el servicio de Windows, no se ven ni se controlan los avisos de administrador (UAC) ni la pantalla de bloqueo. Para controlar ventanas abiertas como administrador, alguien debe pulsar allí **Dar permiso** en el aviso de Teledesko, o hay que abrir allí Teledesko como administrador.
 - No se puede enviar Ctrl+Alt+Supr.
 - El portapapeles lleva texto sin formato e imágenes de hasta 12 MB, no ficheros ni texto con formato.
 - Cerrar la sesión de Windows corta la conexión: vuelve a conectarte para llegar a la pantalla de inicio de sesión.

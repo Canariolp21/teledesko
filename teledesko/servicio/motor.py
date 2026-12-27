@@ -96,6 +96,7 @@ class Relay:
     def lan(self, ok): self._tell(keep=True, t="lan", ok=ok)
     def internet(self, state, ip): self._tell(keep=True, t="internet", state=state, ip=ip)
     def session(self, name): self._tell(keep=True, t="session", name=name)
+    def blocked(self): pass  # con los permisos del sistema no ocurre
     def pointer(self, *place): self._tell(t="pointer", place=place)
 
     def clipboard(self, kind, data):

@@ -118,6 +118,9 @@ for _library, _name, _result, *_arguments in (
         (kernel32, "GetSystemDirectoryW", w.UINT, w.LPWSTR, w.UINT),
         (kernel32, "CreateNamedPipeW", _H, _S, _D, _D, _D, _D, _D, _D, _P),
         (kernel32, "GetNamedPipeClientSessionId", _B, _H, POINTER(_D)),
+        (kernel32, "GetNamedPipeServerProcessId", _B, _H, POINTER(_D)),
+        (kernel32, "OpenProcess", _H, _D, _B, _D),
+        (kernel32, "QueryFullProcessImageNameW", _B, _H, _D, w.LPWSTR, POINTER(_D)),
         (advapi32, "OpenProcessToken", _B, _H, _D, POINTER(_H)),
         (advapi32, "DuplicateTokenEx", _B, _H, _D, _P, ctypes.c_int, ctypes.c_int, POINTER(_H)),
         (advapi32, "SetTokenInformation", _B, _H, ctypes.c_int, _P, _D),
@@ -348,21 +351,43 @@ def exit_code(process, wait_ms=0):
     return code.value
 
 
-def run_as_administrator(program, arguments):
-    """Abre un programa con permiso de administrador y espera. None si la persona no lo da."""
-    no_close, no_ui, hide = 0x40, 0x400, 0
+def pipe_server(pipe):
+    """El proceso que ha creado la tubería, abierto para saber cuál es y esperar a que termine."""
+    pid, query_limited, synchronize = w.DWORD(), 0x1000, 0x100000
+    check(kernel32.GetNamedPipeServerProcessId(pipe, byref(pid)))
+    return check(kernel32.OpenProcess(query_limited | synchronize, False, pid.value))
+
+
+def process_path(process):
+    size = w.DWORD(32768)
+    buffer = ctypes.create_unicode_buffer(size.value)
+    check(kernel32.QueryFullProcessImageNameW(process, 0, buffer, byref(size)))
+    return buffer.value
+
+
+def start_as_administrator(program, arguments, show=1):
+    """Abre un programa con permiso de administrador. None si la persona no lo da."""
+    no_close, no_ui = 0x40, 0x400
     info = ExecuteInfo(size=sizeof(ExecuteInfo), mask=no_close | no_ui, verb="runas", file=program,
-                       parameters=subprocess.list2cmdline(arguments), show=hide)
+                       parameters=subprocess.list2cmdline(arguments), show=show)
     if not shell32.ShellExecuteExW(byref(info)):
         error = ctypes.get_last_error()
         if error == ERROR_CANCELLED:
             return None
         raise ctypes.WinError(error)
+    return info.process
+
+
+def run_as_administrator(program, arguments):
+    """Como start_as_administrator(), pero sin ventana y esperando a que termine: devuelve su código de salida."""
+    process = start_as_administrator(program, arguments, show=0)
+    if process is None:
+        return None
     try:
-        kernel32.WaitForSingleObject(info.process, 0xFFFFFFFF)
-        return exit_code(info.process)
+        kernel32.WaitForSingleObject(process, 0xFFFFFFFF)
+        return exit_code(process)
     finally:
-        kernel32.CloseHandle(info.process)
+        kernel32.CloseHandle(process)
 
 
 # --- servicios ---

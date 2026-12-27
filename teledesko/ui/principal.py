@@ -79,12 +79,33 @@ class Banner(QFrame):
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
                          | Qt.WindowType.Tool)
         self.setObjectName("banner")
-        row = QHBoxLayout(self)
-        row.setContentsMargins(16, 6, 6, 6)
+        column = QVBoxLayout(self)
+        column.setContentsMargins(16, 6, 6, 6)
+        row = QHBoxLayout()
+        column.addLayout(row)
         row.addWidget(label("●"))
         row.itemAt(0).widget().setStyleSheet(f"color: {C['danger']};")
         row.addWidget(label(tr("banner", peer=name)))
         row.addWidget(button(tr("disconnect"), "danger", "close", on_disconnect))
+        self.offer = QWidget()
+        row = QHBoxLayout(self.offer)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.offer_text, self.allow = label("", wrap=True), button(tr("raise_allow"), "accent")
+        self.offer_text.setFixedWidth(330)
+        row.addWidget(self.offer_text, 1)
+        row.addWidget(self.allow)
+        column.addWidget(self.offer)
+        self.offer.hide()
+        self._place()
+
+    def show_offer(self, text, ready):
+        """Ofrece dar permiso de administrador. Se queda a la vista: al pulsarlo, el programa de delante ya es este."""
+        self.offer_text.setText(text)
+        self.allow.setEnabled(ready)
+        self.offer.show()
+        self._place()
+
+    def _place(self):
         self.adjustSize()
         screen = QApplication.primaryScreen().availableGeometry()
         self.move(screen.center().x() - self.width() // 2, screen.top())
@@ -94,7 +115,8 @@ class MainWindow(QMainWindow):
     sig_found = Signal(object)
     sig_admin = Signal(object)
 
-    def __init__(self, app, config):
+    def __init__(self, app, config, session=None):
+        """`session` es la que deja abierta otra copia de Teledesko (relevo.py)."""
         super().__init__()
         self.app, self.config = app, config
         self.page, self.lan_ok, self.net_state, self.net_ip = 0, None, "off", ""
@@ -124,6 +146,7 @@ class MainWindow(QMainWindow):
         if sys.platform == "win32":  # en los demás sistemas el puntero siempre se ve
             bridge.sig_pointer.connect(self._on_pointer)
         bridge.sig_service.connect(self._on_service)
+        bridge.sig_blocked.connect(self._on_blocked)
         self.sig_found.connect(self._on_found)
         self.sig_admin.connect(lambda done: done())
         self.service_note, self.busy, self.reopen = "", False, ""
@@ -132,6 +155,8 @@ class MainWindow(QMainWindow):
         if self.address_text:
             self.secret.setFocus()
         bridge.sig_password.connect(self._on_password)
+        if session and not self.service:
+            self.host.adopt(session)
         self.host.start()
 
     # --- construcción (se repite al cambiar de idioma o tema) ---
@@ -807,6 +832,39 @@ class MainWindow(QMainWindow):
             self.banner.show()
             from .portapapeles import ClipboardLink
             self.clip = ClipboardLink(self.host.send_clipboard, lambda: self._option("clipboard"), self)
+
+    def _on_blocked(self):
+        if self.banner and self.banner.offer.isHidden():
+            self.banner.allow.clicked.connect(self._raise)
+            self.banner.show_offer(tr("raise_offer"), True)
+
+    def _raise(self):
+        """Abre otra copia como administrador, que sigue con la sesión, y cierra esta."""
+        self.banner.show_offer(tr("raise_wait"), False)
+        host, visible = self.host, self.isVisible()
+
+        def done(result):
+            if result:
+                self.quit()
+            elif self.banner:
+                self.banner.show_offer(tr("raise_denied" if result is None else "raise_failed"), True)
+
+        def accepted():
+            host.raising(True)
+            self.sig_admin.emit(lambda: self.banner and self.banner.show_offer(tr("raise_here"), False))
+
+        def work():
+            try:
+                from ..relevo import offer
+                result = offer(host.hand_over, visible, accepted)
+            except Exception:
+                log.exception("no se pudo pasar la sesión a otra copia")
+                result = False
+            if result is False:
+                host.raising(False)
+            self.sig_admin.emit(lambda: done(result))
+
+        threading.Thread(target=work, daemon=True).start()
 
     # --- bandeja del sistema ---
     def _to_tray(self):

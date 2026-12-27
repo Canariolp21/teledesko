@@ -144,6 +144,8 @@ For everything else, read the [user manual](docs/manual/teledesko-manual-en.pdf)
 - The Windows service runs with full system privileges. That is why it needs a fixed password, runs only from a copy in Program
   Files, and changing who can access asks for administrator permission. File transfers use the permissions of the person who is signed
   in, and are refused if nobody is.
+- **Allow** in the session notice gives Teledesko administrator permission until it is closed. Until then, whoever connects also has it, including
+  for files. To take it away, exit Teledesko and open it again.
 - Only the person who connects can start a file transfer, in either direction. If you allow it, whoever connects can reach every file your user can open.
 
 > [!CAUTION]
@@ -153,12 +155,34 @@ Found a vulnerability? See [SECURITY.md](SECURITY.md).
 
 ## How the internet connection works
 
-Teledesko uses the open-source library [iroh](https://iroh.computer) to find the other computer and open a direct path
-between both routers. When the network does not allow it, the encrypted data goes through iroh's public relays. They cannot
-read it, but they do see IP addresses, times and the amount of data.
+At home or at work, several devices share one internet connection behind a router, which blocks calls from outside. So two
+computers can't just call each other: something has to put them in touch. Teledesko uses the open-source library
+[iroh](https://iroh.computer) for that, so you don't have to set up a server.
 
-Those public services are free, rate-limited and offered without guarantees. Their authors recommend them for development
-and personal use. You can turn off internet connections in Settings. On a local network nothing goes through them.
+1. **Being reachable.** While Teledesko is open, it keeps in touch with one of iroh's relays, servers on the internet, and iroh's
+   lookup service records how to reach it. It is registered under a key worked out from the ID, not under your name.
+2. **Finding the other computer.** When you type an ID, Teledesko first looks for it on your local network. If it isn't there, it works
+   out the same key and asks iroh how to reach it.
+3. **Opening a direct path.** The relay puts both computers in touch, and each learns the address the other one uses on the internet.
+   Both then call at the same time, so each router takes the other's call as the answer to its own and lets it through.
+4. **If there is no direct path**, as on some company or mobile networks, the relay passes the data along. It is slower. According to
+   iroh's authors, about 9 in 10 connections go direct.
+
+The control window shows which path is in use:
+
+| Status | Where your screen and files go |
+|---|---|
+| **Local network** | From one computer to the other, inside your network |
+| **Direct** | From one computer to the other, over the internet. The servers only helped them meet |
+| **Via relay** | Through an iroh relay, encrypted |
+
+Being found is not the same as being let in: the password is still needed. Relays can't read your screen, keys or files, because only
+the two computers have the encryption keys, but they do see IP addresses, times and the amount of data. If you know STUN and TURN,
+these services do the same job.
+
+The servers are run by [n0](https://n0.computer), the company behind iroh. They are free, rate-limited and offered without guarantees, and their
+authors recommend them for development and personal use. If they were down, new internet connections could fail, but the local network
+would still work. You can turn off internet connections in Settings.
 
 ### If the connection is slow
 
@@ -180,7 +204,7 @@ Computers find each other on the local network through UDP 21211, which cannot b
 
 ## Known limits
 
-- Without the Windows service, it cannot show or control administrator prompts (UAC), the lock screen or windows opened as administrator.
+- Without the Windows service, it cannot show or control administrator prompts (UAC) or the lock screen. To control windows opened as administrator, someone at that computer must select **Allow** in the Teledesko notice, or Teledesko must be run there as administrator.
 - Ctrl+Alt+Del cannot be sent.
 - The clipboard carries plain text and images up to 12 MB, not files or formatted text.
 - Signing out of Windows ends the session: connect again to reach the sign-in screen.

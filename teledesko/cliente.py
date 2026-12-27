@@ -18,7 +18,7 @@ FINAL = {"err_expired", "err_auth", "err_version", "err_not_found", "err_protoco
 class Client:
     """`events` recibe avisos desde otros hilos: waiting(), ready(info), frame(imagen),
     latency(ms, vía), others(kbit/s que suben otros programas de allí), listing(datos), transfer(id, estado, hechos, total, detalle),
-    reconnecting(sí o no), clipboard(tipo, datos), pointer(datos), screens(pantallas), closed(código).
+    reconnecting(sí o no), clipboard(tipo, datos), pointer(datos), blocked(sí o no), asking(sí o no), raising(sí o no), screens(pantallas), closed(código).
     """
 
     def __init__(self, events):
@@ -139,6 +139,12 @@ class Client:
             self.events.others(int(msg.get("others", 0)))
         elif kind == "pointer":
             self.events.pointer(msg)
+        elif kind == "asking":
+            self.events.asking(bool(msg["on"]))
+        elif kind == "raising":
+            self.events.raising(bool(msg["on"]))
+        elif kind == "blocked":
+            self.events.blocked(bool(msg["on"]))
         elif kind == "clip":
             self.events.clipboard("text", str(msg["text"]))
         elif kind == "clip_wait":  # hay algo grande copiado allí y falta la conexión para traerlo

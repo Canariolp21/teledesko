@@ -11,7 +11,7 @@ import threading
 import time
 
 from . import DIRECT_PORT, quien
-from .canal import ChannelError, derive_password, host_handshake
+from .canal import ChannelError, LostChannel, clean_name, derive_password, host_handshake
 from .config import new_password, wayland
 from .ficheros import Transfers, list_dir, pack_clip, unpack_clip
 from .red import DiscoveryResponder, is_local, tune
@@ -25,6 +25,7 @@ ASK_TIMEOUT = 40
 RESUME_SECONDS = 60
 PROBE_SIZE = 9000
 POINTER_SECONDS = 0.02
+ASKING_SECONDS = 0.5
 REPORT_SECONDS = 10
 REFINE_SECONDS = 15  # lo más que se sigue afinando una pantalla que se ha parado
 INPUT_KINDS = {"move", "button", "wheel", "key", "text", "combo", "release"}
@@ -46,6 +47,7 @@ class Host:
     """`events` recibe avisos desde otros hilos:
     password(texto), internet(estado), lan(ok), ask(nombre, origen, responder),
     session(nombre o None), clipboard(tipo, datos),
+    blocked() si Windows no deja controlar el programa que está delante,
     pointer(x, y, si el sistema lo oculta), o pointer(None) si lo mueve alguien de aquí.
     """
 
@@ -62,6 +64,7 @@ class Host:
         self._lock = threading.Lock()
         self._handshakes = []  # orígenes con una negociación en curso
         self._listener = None
+        self._left = False  # si otra copia de Teledesko sigue con la sesión
         self.refresh_password()
 
     # --- contraseña ---
@@ -100,6 +103,9 @@ class Host:
     def stop(self):
         """Deja de aceptar conexiones y corta la que haya."""
         self.disconnect()
+        self._stop_listening()
+
+    def _stop_listening(self):
         self._stop_lan()
         if self._responder:
             self._responder.stop()
@@ -169,6 +175,8 @@ class Host:
 
     # --- autenticación ---
     def incoming(self, sock, origin):
+        if self._left:  # sin responder: así el otro equipo lo sigue intentando y llega a la copia nueva
+            return sock.close()
         with self._lock:
             limit = MAX_HANDSHAKES - 2 if origin == "internet" else MAX_PER_ORIGIN
             allowed = len(self._handshakes) < MAX_HANDSHAKES and self._handshakes.count(origin) < limit
@@ -252,8 +260,7 @@ class Host:
             if wayland():
                 self._ask_desktop(channel, session)
             log.info("sesión iniciada desde %s", origin)
-            self.events.session(channel.peer["name"])
-            session.run()
+            self._serve(session)
         except ChannelError:
             pass
         except Exception:
@@ -264,10 +271,50 @@ class Host:
                 if wayland():
                     from .portal import close_desktop
                     close_desktop()
-                self.session = None
-                self.events.session(None)
-                if self.password:
-                    self.refresh_password()  # cada contraseña temporal sirve para una sesión
+                self._served()
+
+    def _serve(self, session):
+        self.events.session(session.channel.peer["name"])
+        session.run()
+
+    def _served(self):
+        self.session = None
+        self.events.session(None)
+        if self.password:
+            self.refresh_password()  # cada contraseña temporal sirve para una sesión
+
+    # --- cambio a otra copia de Teledesko sin perder la sesión (relevo.py) ---
+    def hand_over(self):
+        """Deja de atender y devuelve lo necesario para que otra copia siga con la sesión; None si ya no hay."""
+        session = self.session
+        if not session or not session.accepted or session.ended:
+            return None
+        # Antes de cortar: si el otro equipo volviera aquí, se le diría que la sesión ha terminado.
+        self._left = True
+        self._stop_listening()
+        return session.leave()
+
+    def raising(self, on):
+        """Dice a quien controla que se va a cortar por el cambio de copia, o que al final no."""
+        session = self.session
+        if session and session.accepted:
+            session._reply(dict(t="raising", on=on))
+
+    def adopt(self, data):
+        """Sigue con la sesión de otra copia. Hay que llamarlo antes de start()."""
+        lost = LostChannel(str(data["id"]), bytes.fromhex(data["secret"]), {"name": clean_name(data["name"])})
+        session = self.session = Session(self, lost)
+        session.accepted = True
+
+        def work():
+            try:
+                self._serve(session)
+            except Exception:
+                log.exception("error en la sesión")
+            finally:
+                self._served()
+
+        threading.Thread(target=work, daemon=True).start()
 
     def _ask_desktop(self, channel, session):
         """En Wayland, la primera vez el escritorio pregunta a la persona qué pantallas comparte."""
@@ -305,6 +352,7 @@ class Session:
         self.follow, self.type_text = host.follow, host.type_text
         self.transfers = Transfers(lambda *a: None, self._file_request, self._on_clip)
         self.on_clipboard, self.on_pointer = host.events.clipboard, host.events.pointer
+        self.on_blocked = host.events.blocked
         self.monitors, self.monitor = [], 0
         self.quality = "balanced"
         self.refresh = self.pointer_refresh = True
@@ -339,6 +387,7 @@ class Session:
             if self.monitors:
                 threading.Thread(target=self._video, daemon=True).start()
                 threading.Thread(target=self._pointer, daemon=True).start()
+            threading.Thread(target=self._asking, daemon=True).start()
             while True:
                 self._read_until_cut()
                 self._release()
@@ -406,6 +455,14 @@ class Session:
         old = self.channel
         self._resumed.put(channel)
         old.close()  # si aún no se había notado el corte
+
+    def leave(self):
+        """Corta sin despedirse, para que el otro equipo intente volver."""
+        self.ended = True
+        self._resumed.put(None)
+        channel = self.channel
+        channel.close()
+        return dict(id=channel.session_id, secret=channel.secret.hex(), name=channel.peer["name"])
 
     def finish(self, reason):
         self.ended = True
@@ -552,6 +609,31 @@ class Session:
             self.transfers._tell(t="file_error", id=tid, error=str(getattr(exc, "strerror", None) or exc))
         return False
 
+    def _blocked(self):
+        """True si Windows no deja controlar el programa que está delante."""
+        return bool(self.injector and self.config["allow_control"] and self.injector.front.blocked())
+
+    def _asking(self):
+        """Avisa a quien controla mientras Windows pregunta aquí si da permisos de administrador."""
+        from .delante import WindowsFront, front
+        watcher, told, channel = front(), False, None
+        if not isinstance(watcher, WindowsFront):
+            return
+        while not self.ended:
+            if channel is not self.channel:  # al volver de un corte, el otro equipo ha quitado el aviso
+                channel, told = self.channel, False
+            try:
+                on = watcher.asking()
+                if on != told:
+                    channel.send_json(t="asking", on=on)
+                    told = on
+            except ChannelError:
+                pass  # se repite cuando vuelva la conexión
+            except Exception as exc:
+                log.warning("no se sabrá si Windows pide permiso: %s", exc)
+                return
+            time.sleep(ASKING_SECONDS)
+
     # --- puntero: va aparte porque no sale en la captura ---
     def _pointer(self):
         try:
@@ -560,7 +642,7 @@ class Session:
         except Exception as exc:
             log.warning("puntero no disponible: %s", exc)
             return
-        last = None
+        last, told = None, False
         while not self.ended:
             time.sleep(POINTER_SECONDS)
             try:
@@ -570,7 +652,13 @@ class Session:
                 continue
             try:
                 if self.pointer_refresh:
-                    self.pointer_refresh, last = False, None
+                    self.pointer_refresh, last, told = False, None, False
+                blocked = self._blocked()
+                if blocked != told:
+                    if blocked:
+                        self.on_blocked()
+                    self.channel.send_json(t="blocked", on=blocked)
+                    told = blocked
                 now = pointer.read()
                 if now is None or now == last:
                     continue

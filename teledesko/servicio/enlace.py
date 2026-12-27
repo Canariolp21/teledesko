@@ -75,14 +75,19 @@ class Pipe:
             pass
 
 
-def accept(session):
-    """Espera a que se conecte Teledesko desde esa sesión."""
+def create(name, permissions):
     duplex, first, message_mode, local_only = 0x3, 0x80000, 0x4 | 0x2, 0x8
-    with win32.permissions(PERMISSIONS) as attributes:
-        handle = win32.kernel32.CreateNamedPipeW(pipe_name(session), duplex | first | OVERLAPPED,
+    with win32.permissions(permissions) as attributes:
+        handle = win32.kernel32.CreateNamedPipeW(name, duplex | first | OVERLAPPED,
                                                  message_mode | local_only, 1, BUFFER, BUFFER, 0, attributes)
     if handle == win32.INVALID_HANDLE:
         raise win32.ctypes.WinError(win32.ctypes.get_last_error())
+    return handle
+
+
+def accept(session):
+    """Espera a que se conecte Teledesko desde esa sesión."""
+    handle = create(pipe_name(session), PERMISSIONS)
     try:
         waiting = _winapi.ConnectNamedPipe(handle, overlapped=True)
         waiting.GetOverlappedResult(True)
@@ -97,10 +102,14 @@ def accept(session):
 
 
 def connect(session):
-    handle = _winapi.CreateFile(pipe_name(session), CLIENT_ACCESS, 0, _winapi.NULL, _winapi.OPEN_EXISTING,
+    return open_pipe(pipe_name(session), by_system=True)
+
+
+def open_pipe(name, by_system=False):
+    handle = _winapi.CreateFile(name, CLIENT_ACCESS, 0, _winapi.NULL, _winapi.OPEN_EXISTING,
                                 OVERLAPPED, _winapi.NULL)
     try:
-        if not win32.owned_by_system(handle):
+        if by_system and not win32.owned_by_system(handle):
             raise PermissionError("la tubería no es del servicio")
         _winapi.SetNamedPipeHandleState(handle, _winapi.PIPE_READMODE_MESSAGE, None, None)
     except BaseException:

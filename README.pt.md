@@ -144,6 +144,8 @@ Para tudo o resto, consulte o [manual do utilizador](docs/manual/teledesko-manua
 - O serviço do Windows funciona com todas as permissões do sistema. Por isso exige uma palavra-passe fixa, só é executado a partir de uma
   cópia na pasta de programas, e alterar quem pode entrar pede permissão de administrador. Os ficheiros são transferidos com as permissões
   de quem tem a sessão iniciada, e são recusados se não houver ninguém.
+- **Dar permissão**, no aviso da sessão, dá ao Teledesko permissões de administrador até ser fechado. Entretanto, quem se ligar também as tem,
+  incluindo para os ficheiros. Para as retirar, saia do Teledesko e volte a abri-lo.
 - Só quem se liga pode iniciar uma transferência de ficheiros, nos dois sentidos. Se a permitir, quem se ligar pode aceder a todos os ficheiros do seu utilizador.
 
 > [!CAUTION]
@@ -153,12 +155,34 @@ Encontrou uma vulnerabilidade? Veja [como avisar](docs/pt/SECURITY.md).
 
 ## Como funciona a ligação pela internet
 
-O Teledesko usa a biblioteca livre [iroh](https://iroh.computer) para encontrar o outro computador e abrir um caminho direto
-entre os dois routers. Quando a rede não o permite, os dados encriptados passam pelos retransmissores públicos do iroh. Estes
-não os podem ler, mas veem os endereços IP, a hora e a quantidade de dados.
+Em casa ou no trabalho, vários aparelhos partilham a ligação à internet atrás de um router, que não deixa entrar chamadas de fora. Por
+isso, dois computadores não podem simplesmente ligar um ao outro: algo tem de os pôr em contacto. Para isso, o Teledesko usa a
+biblioteca livre [iroh](https://iroh.computer), e assim não precisa de montar um servidor.
 
-Esses serviços públicos são gratuitos, têm limite de tráfego e não oferecem garantias. Os seus autores recomendam-nos para
-desenvolvimento e uso pessoal. Pode desativar as ligações pela internet nas Definições. Numa rede local não são usados.
+1. **Estar localizável.** Enquanto o Teledesko está aberto, mantém o contacto com um dos retransmissores do iroh, que são servidores na
+   internet, e o serviço de procura do iroh regista como chegar a ele. Não aparece com o seu nome, mas com uma chave calculada a partir do ID.
+2. **Encontrar o outro computador.** Ao escrever um ID, o Teledesko procura-o primeiro na sua rede local. Se não estiver lá, calcula essa
+   mesma chave e pergunta ao iroh como chegar.
+3. **Abrir um caminho direto.** O retransmissor põe os dois computadores em contacto, e cada um descobre com que endereço o outro sai para
+   a internet. Então chamam-se ao mesmo tempo: cada router toma a chamada do outro pela resposta à sua e deixa-a passar.
+4. **Se não houver caminho direto**, como em algumas redes de empresas ou móveis, o retransmissor faz chegar os dados. É mais lento.
+   Segundo os autores do iroh, cerca de 9 em cada 10 ligações são diretas.
+
+A janela de controlo indica que caminho está a ser usado:
+
+| Estado | Por onde vão o ecrã e os ficheiros |
+|---|---|
+| **Rede local** | De um computador para o outro, dentro da sua rede |
+| **Direta** | De um computador para o outro, pela internet. Os servidores só ajudaram a encontrarem-se |
+| **Por repetidor** | Através de um retransmissor do iroh, encriptados |
+
+Ser encontrado não significa que possam entrar: é preciso a palavra-passe. Os retransmissores não podem ler o ecrã, as teclas nem os
+ficheiros, porque só os dois computadores têm as chaves da encriptação, mas veem os endereços IP, a hora e a quantidade de dados. Se
+conhece STUN e TURN, estes serviços cumprem a mesma função.
+
+Os servidores são da [n0](https://n0.computer), a empresa que faz o iroh. São gratuitos, têm limite de tráfego e não oferecem garantias, e os seus
+autores recomendam-nos para desenvolvimento e uso pessoal. Se falhassem, as novas ligações pela internet poderiam não funcionar, mas a
+rede local continuaria a funcionar. Pode desativar as ligações pela internet nas Definições.
 
 ### Se a ligação estiver lenta
 
@@ -180,7 +204,7 @@ Os computadores encontram-se na rede local por UDP 21211, que não pode ser alte
 
 ## Limites conhecidos
 
-- Sem o serviço do Windows, não mostra nem controla os avisos de administrador (UAC), o ecrã de bloqueio nem as janelas abertas como administrador.
+- Sem o serviço do Windows, não mostra nem controla os avisos de administrador (UAC) nem o ecrã de bloqueio. Para controlar janelas abertas como administrador, alguém tem de carregar lá em **Dar permissão** no aviso do Teledesko, ou é preciso abrir lá o Teledesko como administrador.
 - Não é possível enviar Ctrl+Alt+Delete.
 - A área de transferência leva texto simples e imagens até 12 MB, não ficheiros nem texto formatado.
 - Terminar a sessão do Windows corta a ligação: volte a ligar-se para chegar ao ecrã de início de sessão.

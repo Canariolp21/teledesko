@@ -4,6 +4,8 @@ _current = "es"
 
 T = {
     "loading": ("Cargando...", "Loading...", "A carregar..."),
+    "raise_loading": ("Concediendo permisos...", "Granting permission...",
+                      "A conceder permissões..."),
     "nav_home": ("Inicio", "Home", "Início"),
     "nav_agenda": ("Agenda", "Address book", "Agenda"),
     "ag_create": ("Crear la agenda", "Create the address book", "Criar a agenda"),
@@ -374,6 +376,37 @@ T = {
         " Para ver cuáles, abre allí el Monitor de recursos, pestaña Red.",
         " To see which ones, open Resource Monitor there, on the Network tab.",
         " Para ver quais, abra lá o Monitor de Recursos, separador Rede."),
+    "blocked": (
+        "Windows no deja controlar el programa que está delante en el otro equipo, porque funciona como administrador. Muestra el escritorio "
+        "o pide que allí pulsen «Dar permiso» en el aviso de Teledesko.",
+        "Windows does not let you control the program in front on the other computer, because it is running as administrator. Show the desktop "
+        "or ask someone there to select “Allow” in the Teledesko notice.",
+        "O Windows não deixa controlar o programa que está à frente no outro computador, porque funciona como administrador. Mostre o ambiente "
+        "de trabalho ou peça que carreguem lá em «Dar permissão» no aviso do Teledesko."),
+    "asking": (
+        "Esperando permiso de administrador. La otra persona tiene que aceptar o rechazar el aviso de Windows en su equipo.",
+        "Waiting for administrator permission. The other person has to accept or decline the Windows prompt on their computer.",
+        "À espera da permissão de administrador. A outra pessoa tem de aceitar ou recusar o aviso do Windows no seu computador."),
+    "raise_allow": ("Dar permiso", "Allow", "Dar permissão"),
+    "raise_offer": (
+        "Este programa funciona como administrador y no se puede controlar. ¿Permitir que se controlen también los programas de administrador?",
+        "This program is running as administrator and can't be controlled. Allow control of administrator programs too?",
+        "Este programa funciona como administrador e não pode ser controlado. Permitir que se controlem também os programas de administrador?"),
+    "raise_wait": ("Acepta el aviso de Windows. La sesión se cortará unos segundos y volverá sola.",
+                   "Accept the Windows prompt. The session will drop for a few seconds and come back on its own.",
+                   "Aceite o aviso do Windows. A sessão será interrompida alguns segundos e voltará sozinha."),
+    "raise_here": ("Concediendo permisos de administrador. La sesión se cortará unos segundos y volverá sola.",
+                   "Granting administrator permission. The session will drop for a few seconds and come back on its own.",
+                   "A conceder permissões de administrador. A sessão será interrompida alguns segundos e voltará sozinha."),
+    "raising": ("Se están concediendo los permisos de administrador. La sesión vuelve en unos segundos…",
+                "Administrator permission is being granted. The session will be back in a few seconds…",
+                "Estão a ser concedidas as permissões de administrador. A sessão volta dentro de segundos…"),
+    "raise_denied": ("No se ha dado el permiso. Los demás programas se pueden seguir controlando.",
+                     "Permission was not given. Other programs can still be controlled.",
+                     "A permissão não foi dada. Os outros programas podem continuar a ser controlados."),
+    "raise_failed": ("No se ha podido. Cierra Teledesko y ábrelo con «Ejecutar como administrador».",
+                     "That didn't work. Close Teledesko and open it with “Run as administrator”.",
+                     "Não foi possível. Feche o Teledesko e abra-o com «Executar como administrador»."),
     "health_good": ("La conexión va bien: menos de {fair} ms de retardo.",
                     "The connection is good: less than {fair} ms of delay.",
                     "A ligação está boa: menos de {fair} ms de atraso."),

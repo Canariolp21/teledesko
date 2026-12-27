@@ -42,7 +42,8 @@ a = Analysis(["main.py"], pathex=["."], datas=datas, binaries=binaries,
 loading = []
 if sys.platform != "darwin" and importlib.util.find_spec("_tkinter"):
     # Solo ASCII: con otros caracteres, PyInstaller corta el final del guion.
-    texts = dict(zip(LANGUAGES, T["loading"]))
+    ascii_only = lambda text: "".join(c if c < "\x7f" else f"\\u{ord(c):04x}" for c in text)
+    texts, raising = (dict(zip(LANGUAGES, map(ascii_only, T[key]))) for key in ("loading", "raise_loading"))
     script = """
 set loading "%s"
 catch {
@@ -57,12 +58,18 @@ catch {
     set config [read $file]
     close $file
     array set texts {%s}
+    array set raising {%s}
     if {[regexp {"language": "([a-z]+)"} $config - language]} {
         set loading $texts($language)
+        # Se abre para seguir con una sesion como administrador (relevo.py). La marca caduca.
+        set mark [file join $folder relevo]
+        if {[file exists $mark] && [clock seconds] - [file mtime $mark] < 300} {
+            set loading $raising($language)
+        }
     }
 }
 .root.canvas create text 50 228 -anchor nw -fill "#dcebf0" -font {{Segoe UI} -19} -text $loading
-""" % ("\\n".join(texts.values()), " ".join(f'{code} "{text}"' for code, text in texts.items()))
+""" % ("\\n".join(texts.values()), *(" ".join(f'{code} "{text}"' for code, text in t.items()) for t in (texts, raising)))
 
     class Loading(Splash):
         """Con el texto en el idioma elegido, o en los tres si aún no se ha abierto nunca."""

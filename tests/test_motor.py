@@ -2,6 +2,7 @@
 import asyncio
 import hashlib
 import io
+import json
 import os
 import socket
 import sys
@@ -515,7 +516,9 @@ def test_puntero(setup, monkeypatch):
     client, ev = connect(host, cfg)
     ev.wait("ready")
     ev.wait("pointer", lambda m: (m["x"], m["y"], m["shape"]) == (0.5, 0.5, "arrow"))
-    host.session.injector = types.SimpleNamespace(placed=lambda x, y: (x, y) in moved, release_all=lambda: None)
+    blocked = [False]
+    host.session.injector = types.SimpleNamespace(placed=lambda x, y: (x, y) in moved, release_all=lambda: None,
+                                                  front=types.SimpleNamespace(blocked=lambda: blocked[0]))
     moved.add((20, 20))
     state["at"] = (20, 20, "text")  # lo ha llevado ahí quien controla: solo llega la forma
     ev.wait("pointer", lambda m: m == dict(t="pointer", shape="text"))
@@ -523,7 +526,78 @@ def test_puntero(setup, monkeypatch):
     state["at"] = (150, 25, "text")
     ev.wait("pointer", lambda m: m.get("x") == 0.75 and m["y"] == 0.25)
     assert [args for name, args in hev.log if name == "pointer"][-1] == (None,)
+    assert not any(name == "blocked" for name, _ in ev.log)
+    for blocked[0] in (True, False):  # se abre y se cierra allí un programa de administrador
+        ev.wait("blocked", lambda on: on == blocked[0])
     client.close()
+
+
+def test_espera_de_permiso(setup, monkeypatch):
+    """Quien controla sabe que Windows está preguntando allí, también si la conexión se corta entretanto."""
+    from teledesko import anfitrion, delante
+    state = [False]
+
+    class Front(delante.Front):
+        def asking(self): return state[0]
+
+    monkeypatch.setattr(delante, "WindowsFront", Front)
+    monkeypatch.setattr(delante, "front", Front)
+    monkeypatch.setattr(anfitrion, "ASKING_SECONDS", 0.02)
+    monkeypatch.setattr(anfitrion.Session, "_video", lambda self: None)
+    host, _, cfg = setup
+    client, ev = connect(host, cfg)
+    ev.wait("ready")
+    time.sleep(0.2)
+    told = lambda: [args[0] for name, args in ev.log if name == "asking"]
+    assert told() == []
+    state[0] = True
+    ev.wait("asking", lambda on: on)
+    host.session.channel.close()
+    ev.wait("reconnecting", lambda on: not on, timeout=30)
+    end = time.monotonic() + 5
+    while len(told()) < 2 and time.monotonic() < end:
+        time.sleep(0.02)
+    state[0] = False
+    ev.wait("asking", lambda on: not on)
+    assert told() == [True, True, False]
+    client.close()
+
+
+def test_relevo(setup, monkeypatch, tmp_path):
+    """Otra copia de Teledesko sigue con la sesión: quien controla vuelve solo, sin contraseña."""
+    from teledesko import anfitrion
+    monkeypatch.setattr(anfitrion.Session, "_video", lambda self: None)
+    host, hev, cfg = setup
+    assert host.hand_over() is None
+    client, ev = connect(host, cfg)
+    ev.wait("ready")
+    hev.wait("session", lambda name: name)
+    while not host.session.accepted:
+        time.sleep(0.01)
+    host.raising(True)
+    ev.wait("raising", lambda on: on)
+    session = json.loads(json.dumps(host.hand_over()))
+    assert host.hand_over() is None and host._listener is None
+    ev.wait("reconnecting", lambda on: on)
+    events = Events()
+    heir = Host(host.config, events)
+    heir.adopt(session)
+    heir.restart_internet()
+    try:
+        ev.wait("reconnecting", lambda on: not on, timeout=40)
+        assert events.wait("session", lambda name: name) == (cfg.name,)
+        client.send(t="list", path=str(tmp_path))
+        ev.wait("listing")
+        source = tmp_path / "despues.bin"
+        source.write_bytes(b"x" * 100_000)
+        tid = client.download(str(source), tmp_path / "local")
+        ev.wait("transfer", lambda i, s, *_: (i, s) == (tid, "done"))
+        assert not any(name == "closed" for name, _ in ev.log)
+        client.close()
+        events.wait("session", lambda name: name is None)
+        assert heir.session is None
+    finally:
+        heir.stop()
 
 
 def test_misma_version(setup, monkeypatch):

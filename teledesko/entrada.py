@@ -3,6 +3,7 @@ import sys
 from collections import deque
 
 from .config import wayland
+from .delante import front, show_desktop
 
 if wayland():  # pynput no funciona ahí
     from .portal import BUTTON_CODES as BUTTONS, KEY_CODES as KEYS, Keyboard, Mouse, keysym as char_key
@@ -45,10 +46,14 @@ class InputInjector:
         self.mouse, self.keyboard = Mouse(), Keyboard()
         self.type_text = type_text
         self.keys_down, self.buttons_down = {}, set()
+        self.front = front()
+        self._lost = set()  # lo que se ha soltado mientras Windows no dejaba controlar
         self._placed = deque(maxlen=16)  # últimas posiciones pedidas desde el otro equipo
 
     def handle(self, msg, monitor):
         kind = msg["t"]
+        if self._lost and not self.front.blocked():
+            self._release_lost()
         if kind == "move":
             self._move(msg, monitor)
         elif kind == "button":
@@ -59,7 +64,7 @@ class InputInjector:
                 self.mouse.press(button)
             else:
                 self.buttons_down.discard(button)
-                self.mouse.release(button)
+                self._up(self.mouse, button)
         elif kind == "wheel":
             clamp = lambda v: max(-20, min(20, int(v)))
             self.mouse.scroll(clamp(msg["dx"]), clamp(msg["dy"]))
@@ -68,11 +73,13 @@ class InputInjector:
         elif kind == "text":
             self._text(str(msg["s"])[:4096])
         elif kind == "combo":
+            if msg["keys"] == ["cmd", "d"] and self.front.blocked():
+                return show_desktop()  # las teclas no llegarían
             keys = [self._resolve(str(k)) for k in msg["keys"][:5]]
             for key in keys:
                 self.keyboard.press(key)
             for key in reversed(keys):
-                self.keyboard.release(key)
+                self._up(self.keyboard, key)
         elif kind == "release":
             self.release_all()
 
@@ -105,7 +112,18 @@ class InputInjector:
             self.keys_down[name] = key
             self.keyboard.press(key)
         elif self.keys_down.pop(name, None) is not None:
-            self.keyboard.release(key)
+            self._up(self.keyboard, key)
+
+    def _up(self, device, item):
+        """Si Windows descarta esto, se quedaría pulsado: se repite cuando vuelva a dejar."""
+        device.release(item)
+        if self.front.blocked():
+            self._lost.add((device, item))
+
+    def _release_lost(self):
+        lost, self._lost = self._lost, set()
+        for device, item in lost:
+            device.release(item)
 
     def _text(self, text):
         # El carácter ya viene formado (mayúsculas, acentos, AltGr): se sueltan los
@@ -127,8 +145,8 @@ class InputInjector:
 
     def release_all(self):
         for key in self.keys_down.values():
-            self.keyboard.release(key)
+            self._up(self.keyboard, key)
         for button in self.buttons_down:
-            self.mouse.release(button)
+            self._up(self.mouse, button)
         self.keys_down.clear()
         self.buttons_down.clear()

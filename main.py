@@ -20,6 +20,10 @@ def main():
     if sys.platform == "win32" and sys.argv[1:] and sys.argv[1].startswith(servicio.WATCH):
         close_loading()
         return servicio.run(sys.argv[1:])  # no es la ventana, sino una parte del servicio
+    heir = None
+    if sys.platform == "win32" and sys.argv[1:2] == ["--relevo"]:
+        from teledesko import relevo
+        heir = relevo.Heir(sys.argv[2])  # antes que nada: dice dónde están los ajustes
     setup_log()
     if sys.platform == "win32":
         import ctypes
@@ -35,7 +39,12 @@ def main():
     translate_qt(config["language"])
     hidden = inicio.TRAY_OPTION in sys.argv[1:]
     only = OnlyOne()
-    if only.other(show=not hidden):
+    if heir:
+        from teledesko.ui import principal  # noqa: F401  lo que más tarda, antes de cortar la sesión
+        from teledesko import internet  # noqa: F401
+        session, visible = heir.take()
+        hidden = not visible
+    elif only.other(show=not hidden):
         close_loading()
         return 0
     only.listen()
@@ -43,13 +52,13 @@ def main():
     if getattr(sys, "frozen", False) and not inicio.running_installed() and config["program"] != sys.executable:
         config["program"] = sys.executable
     inicio.own_program = config["program"]
-    if hidden:
+    if hidden and not heir:
         close_loading()
-    else:
-        hide_loading = show_loading(app, tr("loading"))
+    elif not hidden:
+        hide_loading = show_loading(app, tr("raise_loading" if heir else "loading"))
     # Lo que más tarda se carga ya con la ventana de carga a la vista.
     from teledesko.ui.principal import MainWindow
-    window = MainWindow(app, config)
+    window = MainWindow(app, config, session if heir else None)
     only.sig_show.connect(window.bring_back)
     only.sig_quit.connect(window.quit)
     try:
@@ -57,6 +66,7 @@ def main():
     except OSError as exc:
         logging.warning("no se pudo revisar el inicio automático: %s", exc)
     if hidden:
+        QTimer.singleShot(500, close_loading)  # si viene de otra copia, hasta que se vea el aviso de la sesión
         window.tray.when_missing(window.showMinimized)
     else:
         window.show()

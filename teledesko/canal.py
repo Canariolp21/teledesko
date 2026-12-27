@@ -160,6 +160,26 @@ class Keys:
         self.secret, self.session_id = out[128:160], out[160:].hex()
 
 
+class LostChannel:
+    """Lo que queda de una sesión abierta en otra copia de Teledesko: sirve para que el otro equipo la recupere."""
+    closed = True
+
+    def __init__(self, session_id, secret, peer):
+        self.session_id, self.secret, self.peer = session_id, secret, peer
+
+    def send(self, *_):
+        raise ChannelError("err_closed")
+
+    def send_json(self, **_):
+        raise ChannelError("err_closed")
+
+    def recv(self):
+        raise ChannelError("err_closed")
+
+    def close(self, bye=None):
+        pass
+
+
 def _same(received, expected):
     return hmac.compare_digest(str(received).encode(), expected.encode())
 

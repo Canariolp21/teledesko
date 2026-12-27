@@ -533,3 +533,150 @@ def test_desconectar_siempre_cabe(monkeypatch, language, full):
         assert window.keys.text() or window.keys.toolTip()
     assert fit(whole) == whole and window.keys.text()  # al volver a haber sitio, vuelven los nombres
     window.close()
+
+
+# --- programas abiertos como administrador en el equipo controlado ---
+
+class Device:
+    def __init__(self): self.calls = []
+    def press(self, item): self.calls.append(("down", item))
+    def release(self, item): self.calls.append(("up", item))
+
+
+def test_teclas_con_un_programa_de_administrador_delante(monkeypatch):
+    """Lo que Windows descarta al soltar se repite después, y «Mostrar escritorio» no depende de las teclas."""
+    pytest.importorskip("pynput.keyboard", exc_type=Exception)
+    from teledesko import entrada
+    injector, shown = entrada.InputInjector.__new__(entrada.InputInjector), []
+    blocked = [False]
+    injector.mouse, injector.keyboard = Device(), Device()
+    injector.keys_down, injector.buttons_down, injector._lost = {}, set(), set()
+    injector.front = types.SimpleNamespace(blocked=lambda: blocked[0])
+    monkeypatch.setattr(entrada, "show_desktop", lambda: shown.append(True))
+    ctrl, calls = entrada.KEYS["ctrl"], injector.keyboard.calls
+    injector.handle(dict(t="key", k="ctrl", down=True), None)
+    blocked[0] = True
+    injector.handle(dict(t="key", k="ctrl", down=False), None)
+    injector.handle(dict(t="combo", keys=["cmd", "d"]), None)
+    assert shown == [True] and calls == [("down", ctrl), ("up", ctrl)]
+    blocked[0] = False
+    injector.handle(dict(t="release"), None)
+    assert calls[-1] == ("up", ctrl) and len(calls) == 3
+    injector.handle(dict(t="combo", keys=["cmd", "d"]), None)
+    assert shown == [True] and len(calls) == 7
+
+
+def test_aviso_de_programa_de_administrador():
+    from PySide6.QtWidgets import QPushButton
+    from teledesko.i18n import tr
+    app, window = session_window()
+    sent = []
+    window.client.send = lambda **msg: sent.append(msg)
+    window.show()
+    assert not window.blocked.isVisible()
+    window.bridge.blocked(True)
+    assert window.blocked.isVisible()
+    next(b for b in window.blocked.findChildren(QPushButton) if b.text() == tr("key_desktop")).click()
+    assert sent == [dict(t="combo", keys=["cmd", "d"])]
+    window.bridge.blocked(False)
+    assert not window.blocked.isVisible()
+    window.close()
+
+
+def test_aviso_de_que_se_espera_un_permiso():
+    app, window = session_window()
+    window.show()
+    assert not window.asking.isVisible()
+    window.bridge.asking(True)
+    assert window.asking.isVisible() and not window.blocked.isVisible()
+    window._reconnecting(True)
+    assert not window.asking.isVisible()
+    window.bridge.asking(True)
+    window.bridge.asking(False)
+    assert not window.asking.isVisible()
+    window.close()
+
+
+def test_se_explica_el_corte_al_dar_permisos():
+    from teledesko.i18n import tr
+    app, window = session_window()
+    window.show()
+    window.bridge.asking(True)
+    window.bridge.raising(True)
+    window.bridge.asking(False)
+    assert window.asking.isVisible() and window.asking_text.text() == tr("raising")
+    window._reconnecting(True)
+    assert window.cover.text() == tr("raising") and not window.asking.isVisible()
+    window._reconnecting(False)
+    window._reconnecting(True)  # un corte cualquiera, después
+    assert window.cover.text() == tr("reconnecting")
+    window._reconnecting(False)
+    window.bridge.raising(True)
+    window.bridge.raising(False)  # al final no ha podido ser
+    assert not window.asking.isVisible()
+    window.bridge.asking(True)
+    assert window.asking_text.text() == tr("asking")
+    window.close()
+
+
+@windows
+def test_windows_no_esta_preguntando():
+    from teledesko.delante import WindowsFront
+    front = WindowsFront()
+    assert front.asking() is False
+    assert front._here(front.kernel32.GetCurrentProcessId())
+
+
+@windows
+def test_permisos_del_programa_de_delante(monkeypatch):
+    from teledesko.delante import HIGH, WindowsFront
+    front = WindowsFront()
+    assert front.own >= 0x1000
+    window = front.user32.GetForegroundWindow() or front.user32.GetDesktopWindow()
+    front.own = 0
+    assert front._above(window)
+    front.own = HIGH
+    assert not front.blocked()
+
+
+def test_pantalla_completa_sigue_enviando():
+    """A pantalla completa llegan el ratón, las teclas y los botones del teclado en pantalla."""
+    from PySide6.QtCore import QPoint, QSize, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QPushButton
+    from teledesko.i18n import tr
+    app, window = session_window()
+    sent = []
+    window.canvas.output.connect(sent.append)
+    window.client.send = lambda **msg: sent.append(msg)
+    window.canvas.enabled = True
+    window.canvas.image_size = QSize(1920, 1080)
+    window.show()
+    window.set_full(True)
+    app.processEvents()
+    assert window.isFullScreen()
+    QTest.mouseClick(window.canvas, Qt.MouseButton.LeftButton, pos=QPoint(200, 200))
+    QTest.keyClicks(window.canvas, "a")
+    window.keys.setEnabled(True)
+    window.keys.click()
+    app.processEvents()
+    next(b for b in window.keyboard.findChildren(QPushButton) if b.text() == tr("key_desktop")).click()
+    kinds = [m["t"] for m in sent]
+    assert kinds.count("button") >= 2 and "text" in kinds and sent[-1] == dict(t="combo", keys=["cmd", "d"])
+    window.close()
+
+
+def test_oferta_de_permiso_en_el_aviso():
+    from PySide6.QtWidgets import QApplication
+    from teledesko.i18n import tr
+    from teledesko.ui.principal import Banner
+    app = QApplication.instance() or QApplication([])
+    banner = Banner("PC", lambda: None)
+    banner.show()
+    small = banner.height()
+    assert not banner.offer.isVisible()
+    banner.show_offer(tr("raise_offer"), True)
+    assert banner.allow.isVisible() and banner.allow.isEnabled() and banner.height() > small
+    banner.show_offer(tr("raise_wait"), False)
+    assert not banner.allow.isEnabled()
+    banner.close()
